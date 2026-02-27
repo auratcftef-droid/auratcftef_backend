@@ -44,7 +44,7 @@ async function testAllEmails() {
 
   // Test emails directly using the EmailService
   // We'll import it dynamically only when needed
-  const { EmailService } = await import('../services/emailService');
+  const { EmailService } = await import('@domain/use-cases/EmailService');
 
   // Test 1: Welcome Email
   console.log('1. Testing Welcome Email...');

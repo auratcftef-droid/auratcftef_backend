@@ -1,0 +1,25 @@
+{
+  "sessions": [
+    {
+      "simulationId": "cmlced9p80001yd4u0v328q13",
+      "userId": "cmhki2yjd0000u9e1dgl910q8",
+      "assistantId": "a4dd78e3-d879-4565-a812-d1aec2833f14",
+      "callId": "9ee3478d-386c-4886-ab82-ef267a345e09",
+      "voiceId": "france_female_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-02-07T14:16:37.271Z",
+      "lastPersistedAt": "2026-02-07T14:16:37.271Z",
+      "askedQuestions": [],
+      "questionResponses": []
+    }
+  ]
+}

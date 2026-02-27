@@ -1,5 +1,5 @@
 import Redis from 'ioredis';
-import { logger } from '../utils/logger';
+import { logger } from '@shared/utils/logger';
 
 // Check if Redis is configured
 const isRedisEnabled = !!process.env.REDIS_HOST && process.env.REDIS_HOST !== 'localhost';
@@ -13,8 +13,8 @@ const redisConfig = {
   // Enhanced retry and timeout settings
   maxRetriesPerRequest: isRedisEnabled ? 3 : null, // Stop retrying if Redis not configured
   retryDelayOnFailover: 200,
-  connectTimeout: 10000, // Reduced timeout
-  commandTimeout: 5000, // Reduced timeout
+  connectTimeout: 20000, // Increased to handle cloud latency
+  commandTimeout: 20000, // Increased to prevent 'Command timed out' errors
   lazyConnect: false, // Connect immediately when client is created
   keepAlive: 60000,
   // High availability settings
@@ -49,44 +49,44 @@ const createSafeRedisClient = (config: any, name: string): Redis | null => {
     logger.warn(`Redis ${name} disabled - REDIS_HOST not configured. Running without Redis.`);
     return null;
   }
-  
+
   try {
     const client = new Redis({
       ...config,
       ...redisConfig,
     });
-    
+
     // Add comprehensive error handlers
     client.on('error', (error) => {
       logger.error(`Redis ${name} error:`, error.message);
       // Don't crash the app - just log the error
     });
-    
+
     client.on('connect', () => {
       logger.info(`✅ Redis ${name} connected`);
     });
-    
+
     client.on('ready', () => {
       logger.info(`✅ Redis ${name} ready`);
     });
-    
+
     client.on('close', () => {
       logger.warn(`Redis ${name} connection closed`);
     });
-    
+
     client.on('reconnecting', () => {
       logger.info(`Redis ${name} reconnecting...`);
     });
-    
+
     client.on('end', () => {
       logger.warn(`Redis ${name} connection ended`);
     });
-    
+
     // Attempt to connect immediately
     client.connect().catch((err) => {
       logger.warn(`Redis ${name} initial connection failed (will retry):`, err.message);
     });
-    
+
     return client;
   } catch (error) {
     logger.error(`Failed to create Redis ${name} client:`, error);
@@ -102,21 +102,22 @@ export const redisPubClient = createSafeRedisClient({ keyPrefix: 'aura:socketio:
 export const redisSubClient = redisPubClient ? redisPubClient.duplicate() : null;
 
 // Redis client for message queues (uses separate DB for isolation)
-export const messageQueueRedis = createSafeRedisClient({ 
+export const messageQueueRedis = createSafeRedisClient({
   keyPrefix: 'aura:queue:',
   db: 1,
   maxRetriesPerRequest: null,
+  commandTimeout: undefined, // Disable command timeout for blocking operations to prevent errors
 }, 'queue') as Redis | null;
 
 // Redis client for caching (uses separate DB for isolation)
-export const cacheRedis = createSafeRedisClient({ 
+export const cacheRedis = createSafeRedisClient({
   keyPrefix: 'aura:cache:',
   db: 2,
   maxRetriesPerRequest: 1,
 }, 'cache') as Redis | null;
 
 // Redis client for rate limiting (uses separate DB for isolation)
-export const rateLimitRedis = createSafeRedisClient({ 
+export const rateLimitRedis = createSafeRedisClient({
   keyPrefix: 'aura:rate:',
   db: 3,
   maxRetriesPerRequest: 1,
@@ -206,7 +207,7 @@ export const checkRedisHealth = async (): Promise<boolean> => {
     // If ping fails, try to connect
     try {
       if (redis.status !== 'connecting' && redis.status !== 'connect' && redis.status !== 'wait') {
-        await redis.connect().catch(() => {});
+        await redis.connect().catch(() => { });
         await new Promise(resolve => setTimeout(resolve, 2000));
         await redis.ping();
         return true;
@@ -252,16 +253,16 @@ export const shutdownRedis = async () => {
     logger.info('Redis shutdown skipped - Redis not configured');
     return;
   }
-  
+
   logger.info('Shutting down Redis connections...');
-  
+
   // Only shutdown unique clients (consolidated clients are references, not new connections)
   const uniqueClients = [
-    redis, 
-    redisPubClient, 
+    redis,
+    redisPubClient,
     redisSubClient, // subClient is a duplicate of pubClient, but needs to be closed separately
     messageQueueRedis,
-    cacheRedis, 
+    cacheRedis,
     rateLimitRedis,
     monitoringRedis
   ].filter((client, index, self) => {

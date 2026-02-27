@@ -18,7 +18,6 @@ model User {
   role                         UserRole                 @default(STUDENT)
   status                       UserStatus               @default(ACTIVE)
   subscriptionTier             SubscriptionTier         @default(FREE)
-  currentLevel                 String?                  @default("A1")
   profileImage                 String?
   phone                        String?
   dateOfBirth                  DateTime?
@@ -34,6 +33,10 @@ model User {
   profilePicture               String?
   createdAt                    DateTime                 @default(now())
   updatedAt                    DateTime                 @updatedAt
+  currentLevel                 String?                  @default("A1")
+  monthlyXP                    Int                      @default(0)
+  totalXP                      Int                      @default(0)
+  weeklyXP                     Int                      @default(0)
   comments                     Comment[]                @relation("UserComments")
   courseEnrollments            CourseEnrollment[]
   createdCourses               Course[]                 @relation("CourseCreator")
@@ -59,6 +62,7 @@ model User {
   marketplaceRequestsAsStudent MarketplaceRequest[]     @relation("StudentRequests")
   marketplaceRequestsAsTutor   MarketplaceRequest[]     @relation("TutorRequests")
   sessionReminders             SessionReminder[]
+  xpTransactions               XPTransaction[]          @relation("UserXPTransactions")
 
   @@index([createdAt])
   @@index([status, role, subscriptionTier, createdAt])
@@ -110,13 +114,13 @@ model RefreshToken {
 model PasswordResetToken {
   id        String   @id @default(cuid())
   userId    String
-  code      String   // 6-digit code
+  code      String
   email     String?
   phone     String?
-  method    String   // 'email' or 'phone'
+  method    String
   expiresAt DateTime
   used      Boolean  @default(false)
-  attempts  Int      @default(0) // Track verification attempts
+  attempts  Int      @default(0)
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -160,16 +164,16 @@ model SubscriptionPlan {
   billingCycle    String           @default("monthly")
   features        String[]
   limitations     String[]
-  maxSimulations  Int? // Maximum simulations allowed per subscription (null = use default, -1 = unlimited)
-  maxLiveSessions Int? // Maximum live sessions allowed
-  maxCourses      Int? // Maximum courses allowed
-  maxTests        Int? // Maximum tests allowed
-  stripePriceId   String? // Stripe price ID for this plan
   isActive        Boolean          @default(true)
   isPopular       Boolean          @default(false)
   sortOrder       Int              @default(0)
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
+  maxCourses      Int?
+  maxLiveSessions Int?
+  maxSimulations  Int?
+  maxTests        Int?
+  stripePriceId   String?
 
   @@unique([tier, billingCycle])
   @@index([isActive, sortOrder])
@@ -177,33 +181,33 @@ model SubscriptionPlan {
 }
 
 model Course {
-  id                   String             @id @default(cuid())
-  title                String
-  titleEn              String?
-  description          String
-  descriptionEn        String?
-  level                CourseLevel
-  category             CourseCategory
-  requiredTier         SubscriptionTier   @default(FREE)
-  duration             Int
-  lessons              Int                @default(0)
-  difficulty           Int                @default(1)
-  image                String?
-  price                Float?             @default(0)
-  thumbnail            String?
-  tags                 String[]
-  isPublished          Boolean            @default(false)
-  rating               Float              @default(0)
-  enrolledCount        Int                @default(0)
-  availableLevels      Json?              // Array of CourseLevel values for multi-level courses
-  availableSubscriptions Json?            // Array of SubscriptionTier values for multi-tier access
-  createdById          String
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  enrollments          CourseEnrollment[]
-  lessons_data         CourseLesson[]
-  createdBy            User               @relation("CourseCreator", fields: [createdById], references: [id])
-  progress             UserProgress[]
+  id                     String             @id @default(cuid())
+  title                  String
+  titleEn                String?
+  description            String
+  descriptionEn          String?
+  level                  CourseLevel
+  category               CourseCategory
+  requiredTier           SubscriptionTier   @default(FREE)
+  duration               Int
+  lessons                Int                @default(0)
+  difficulty             Int                @default(1)
+  image                  String?
+  price                  Float?             @default(0)
+  thumbnail              String?
+  tags                   String[]
+  isPublished            Boolean            @default(false)
+  rating                 Float              @default(0)
+  enrolledCount          Int                @default(0)
+  createdById            String
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  availableLevels        Json?
+  availableSubscriptions Json?
+  enrollments            CourseEnrollment[]
+  lessons_data           CourseLesson[]
+  createdBy              User               @relation("CourseCreator", fields: [createdById], references: [id])
+  progress               UserProgress[]
 
   @@index([createdAt])
   @@index([isPublished, createdAt])
@@ -276,6 +280,8 @@ model Test {
   createdById     String
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
+  availableLevels        String[]         @default([])
+  availableSubscriptions Json?
   attempts        TestAttempt[]
   questions       TestQuestion[]
   createdBy       User             @relation("TestCreator", fields: [createdById], references: [id])
@@ -301,7 +307,9 @@ model TestQuestion {
   category       CourseCategory
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
+  fileUrl        String?
   answers        TestQuestionAnswer[]
+  passage        String?
   test           Test                 @relation(fields: [testId], references: [id], onDelete: Cascade)
 
   @@map("test_questions")
@@ -396,18 +404,18 @@ model LiveSessionParticipant {
 }
 
 model SessionReminder {
-  id            String    @id @default(cuid())
-  userId        String
-  sessionId     String
-  reminderTime  Int       // Minutes before session (5 or 10)
-  reminderDate  DateTime  // When to send the reminder
-  reminderType  String    @default("scheduled") // 'scheduled' or 'status_change'
-  emailSent     Boolean   @default(false)
-  sentAt        DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  session       LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String      @id @default(cuid())
+  userId       String
+  sessionId    String
+  reminderTime Int
+  reminderDate DateTime
+  emailSent    Boolean     @default(false)
+  sentAt       DateTime?
+  reminderType String      @default("scheduled")
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  session      LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, sessionId])
   @@index([reminderDate, emailSent])
@@ -704,22 +712,25 @@ model LevelAssessment {
 }
 
 model ImmigrationSimulation {
-  id                   String    @id @default(cuid())
-  userId               String
-  country              String
-  immigrationType      String
-  level                String
-  status               String
-  personalInfo         String
-  questions            String
-  responses            String
-  currentQuestionIndex Int       @default(0)
-  duration             Int
-  finalScore           Int?
-  finalReport          String?
-  createdAt            DateTime  @default(now())
-  startedAt            DateTime?
-  completedAt          DateTime?
+  id                      String              @id @default(cuid())
+  userId                  String
+  country                 String
+  immigrationType         String
+  level                   String
+  personalInfo            String
+  questions               String
+  responses               String
+  currentQuestionIndex    Int                 @default(0)
+  duration                Int
+  finalScore              Int?
+  finalReport             String?
+  createdAt               DateTime            @default(now())
+  startedAt               DateTime?
+  completedAt             DateTime?
+  status                  String
+  aiEvaluationCompletedAt DateTime?
+  aiEvaluationStartedAt   DateTime?
+  aiEvaluationStatus      AIEvaluationStatus? @default(PENDING)
 
   @@map("immigration_simulations")
 }
@@ -794,26 +805,32 @@ model SpeechAnalysis {
 }
 
 model VoiceSimulation {
-  id                 String                @id @default(cuid())
-  userId             String
-  scheduledDate      DateTime
-  voicePreference    VoiceType             @default(FEMALE)
-  status             VoiceSimulationStatus @default(SCHEDULED)
-  vapiSessionId      String?
-  questionsData      Json?
-  resultsData        Json?
-  overallScore       Float?
-  fluencyScore       Float?
-  grammarScore       Float?
-  vocabularyScore    Float?
-  pronunciationScore Float?
-  coherenceScore     Float?
-  feedback           String?
-  duration           Int                   @default(300)
-  notificationSent   Boolean               @default(false)
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-  aiFeedbacks        AIFeedback[]
+  id                      String                @id @default(cuid())
+  userId                  String
+  scheduledDate           DateTime
+  voicePreference         VoiceType             @default(FEMALE)
+  status                  VoiceSimulationStatus @default(SCHEDULED)
+  vapiSessionId           String?
+  questionsData           Json?
+  resultsData             Json?
+  overallScore            Float?
+  fluencyScore            Float?
+  grammarScore            Float?
+  vocabularyScore         Float?
+  pronunciationScore      Float?
+  coherenceScore          Float?
+  feedback                String?
+  duration                Int                   @default(300)
+  notificationSent        Boolean               @default(false)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  aiEvaluationCompletedAt DateTime?
+  aiEvaluationStartedAt   DateTime?
+  aiEvaluationStatus      AIEvaluationStatus?   @default(PENDING)
+  tensesScore             Float?
+  detectedTenses          Json?
+  tenseErrors             Json?
+  aiFeedbacks             AIFeedback[]
 
   @@map("voice_simulations")
 }
@@ -1002,7 +1019,6 @@ model AIFeedback {
   submissionContent String?
   submissionFileUrl String?
   aiScore           Float?
-  maxScore          Float?            @default(100)
   aiConfidence      Float?
   overallFeedback   String?
   strengths         String[]
@@ -1016,6 +1032,7 @@ model AIFeedback {
   humanReviewDate   DateTime?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
+  maxScore          Float?           @default(100)
   user              User             @relation("UserAIFeedback", fields: [userId], references: [id], onDelete: Cascade)
   voiceSimulation   VoiceSimulation? @relation(fields: [voiceSimulationId], references: [id], onDelete: SetNull)
   humanReviewer     User?            @relation("HumanReviewer", fields: [humanReviewerId], references: [id], onDelete: SetNull)
@@ -1070,6 +1087,129 @@ model UserDailyGoal {
   @@index([userId, targetDate, isCompleted])
   @@index([targetDate])
   @@map("user_daily_goals")
+}
+
+model MarketplaceRequest {
+  id            String                   @id @default(cuid())
+  studentId     String
+  tutorId       String
+  requestType   MarketplaceRequestType
+  subject       String
+  description   String
+  urgency       UrgencyLevel             @default(MEDIUM)
+  status        MarketplaceRequestStatus @default(PENDING)
+  requestedDate DateTime?
+  completedDate DateTime?
+  feedbackId    String?
+  response      String?
+  metadata      Json?
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+  student       User                     @relation("StudentRequests", fields: [studentId], references: [id], onDelete: Cascade)
+  tutor         User                     @relation("TutorRequests", fields: [tutorId], references: [id], onDelete: Cascade)
+
+  @@index([tutorId, status])
+  @@index([studentId, status])
+  @@index([status, createdAt])
+  @@index([requestType, status])
+  @@map("marketplace_requests")
+}
+
+model VapiCall {
+  id                String    @id @default(cuid())
+  userId            String?
+  voiceSimulationId String?
+  callId            String    @unique
+  vapi_assistant_id String?
+  type              String?
+  status            String
+  startedAt         DateTime  @default(now())
+  endedAt           DateTime?
+  duration          Int?
+  recordingUrl      String?
+  transcriptUrl     String?
+  metadata          Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([callId])
+  @@map("vapi_calls")
+}
+
+model VapiTranscript {
+  id         String   @id @default(cuid())
+  callId     String   @unique
+  transcript String
+  language   String?
+  confidence Float?
+  createdAt  DateTime @default(now())
+
+  @@index([callId])
+  @@map("vapi_transcripts")
+}
+
+model VapiActiveSession {
+  id                 String    @id @default(cuid())
+  userId             String?
+  voiceSimulationId  String?
+  callId             String    @unique
+  status             String    @default("ACTIVE")
+  startedAt          DateTime  @default(now())
+  expiresAt          DateTime?
+  metadata           Json?
+  conversation_state Json?
+  question_state     Json?
+  vapi_assistant_id  String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([userId, status])
+  @@index([callId])
+  @@index([voiceSimulationId])
+  @@map("vapi_active_sessions")
+}
+
+model UserStatistics {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  totalXP              Int       @default(0)
+  weeklyXP             Int       @default(0)
+  monthlyXP            Int       @default(0)
+  lessonsCompleted     Int       @default(0)
+  testsCompleted       Int       @default(0)
+  averageScore         Float     @default(0)
+  studyStreak          Int       @default(0)
+  longestStreak        Int       @default(0)
+  lastStudyDate        DateTime?
+  weeklyProgress       Float     @default(0)
+  totalStudyTime       Int       @default(0)
+  achievementsUnlocked Int       @default(0)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  coursesCompleted     Int       @default(0)
+  simulationsUsed      Int       @default(0)
+  achievementsCount    Int       @default(0)
+  strongAreas          String[]  @default([])
+  weakAreas            String[]  @default([])
+
+  @@index([userId])
+  @@map("user_statistics")
+}
+
+model XPTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Int
+  source      String
+  sourceId    String?
+  description String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  user        User     @relation("UserXPTransactions", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("xp_transactions")
 }
 
 enum UserRole {
@@ -1203,6 +1343,7 @@ enum ContentType {
   VIDEO
   AUDIO
   POST
+  LESSON
 }
 
 enum PaymentStatus {
@@ -1266,33 +1407,6 @@ enum UrgencyLevel {
   HIGH
 }
 
-model MarketplaceRequest {
-  id            String                   @id @default(cuid())
-  studentId     String
-  tutorId       String
-  requestType   MarketplaceRequestType
-  subject       String
-  description   String
-  urgency       UrgencyLevel             @default(MEDIUM)
-  status        MarketplaceRequestStatus @default(PENDING)
-  requestedDate DateTime?
-  completedDate DateTime?
-  feedbackId    String? // Link to AIFeedback if requestType is EXPERTISE
-  response      String? // Tutor's response/notes
-  metadata      Json? // Additional data (e.g., session details, message thread)
-  createdAt     DateTime                 @default(now())
-  updatedAt     DateTime                 @updatedAt
-
-  student User @relation("StudentRequests", fields: [studentId], references: [id], onDelete: Cascade)
-  tutor   User @relation("TutorRequests", fields: [tutorId], references: [id], onDelete: Cascade)
-
-  @@index([tutorId, status])
-  @@index([studentId, status])
-  @@index([status, createdAt])
-  @@index([requestType, status])
-  @@map("marketplace_requests")
-}
-
 enum MessageRole {
   USER
   ASSISTANT
@@ -1302,4 +1416,11 @@ enum MessageRole {
 enum VoiceType {
   MALE
   FEMALE
+}
+
+enum AIEvaluationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
 }

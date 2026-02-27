@@ -1,70 +1,77 @@
-import 'dotenv/config';
+// Load the correct environment file based on NODE_ENV
+// __dirname = backend/src, so ../ = backend/
+import dotenv from 'dotenv';
+import path from 'path';
+const backendRoot = path.resolve(__dirname, '../');
+const envFile = process.env.NODE_ENV === 'production' ? '.env.production' : process.env.NODE_ENV === 'staging' ? '.env.dev' : '.env.local';
+dotenv.config({ path: path.join(backendRoot, envFile) });
+
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
-import { generalRateLimit, authRateLimit, sensitiveRateLimit, uploadRateLimit, aiChatRateLimit } from './middleware/productionRateLimiter';
+import { generalRateLimit, authRateLimit, sensitiveRateLimit, uploadRateLimit, aiChatRateLimit } from '@interfaces/http/middleware/productionRateLimiter';
 import swaggerUi from 'swagger-ui-express';
 import { createServer } from 'http';
-import { config } from './config/environment';
-import { logger } from './utils/logger';
-import { swaggerSpec } from './config/swagger';
-import { errorHandler } from './middleware/errorHandler';
-import { notFoundHandler } from './middleware/notFoundHandler';
-import { authRoutes } from './routes/auth';
-import { userRoutes } from './routes/users';
-import { courseRoutes } from './routes/courses';
-import { testRoutes } from './routes/tests';
-import { subscriptionRoutes } from './routes/subscriptions';
-import { liveSessionRoutes } from './routes/liveSessions';
-import { notificationRoutes } from './routes/notifications';
-import { contentRoutes } from './routes/content';
-import { analyticsRoutes } from './routes/analytics';
-import { healthRoutes } from './routes/health';
-import pusherAuthRoutes from './routes/pusherAuth';
-import { adminRoutes } from './routes/admin';
-import { managerRoutes } from './routes/manager';
-import { postRoutes } from './routes/posts';
-import { favoriteRoutes } from './routes/favorites';
-import searchRoutes from './routes/searchRoutes';
-import commentRoutes from './routes/commentRoutes';
-import courseContentRoutes from './routes/courseContentRoutes';
-import fileUploadRoutes from './routes/fileUploadRoutes';
-import paymentRoutes from './routes/paymentRoutes';
-import agoraRoutes from './routes/agoraRoutes';
-import aiChatRoutes from './routes/aiChat';
-import voiceSimulationRoutes from './routes/voiceSimulation';
-import immigrationSimulationRoutes from './routes/immigrationSimulation';
-import floatingAiAssistantRoutes from './routes/floatingAiAssistant';
-import { requestLogger, errorLogger, performanceMonitor } from './middleware/requestLogger';
-import simulationRoutes from './routes/simulations';
-import aiRoutes from './routes/ai';
-import marketplaceRoutes from './routes/marketplaceRoutes';
-import marketplaceApiRoutes from './routes/marketplace';
-import contentManagementRoutes from './routes/contentManagement';
-import messagesRoutes from './routes/messages';
-import fallbackRoutes from './routes/fallback';
-import aiAssistantRoutes from './routes/aiAssistant';
-import enhancedFileManagementRoutes from './routes/enhancedFileManagement';
-import { successStoriesRoutes } from './routes/successStories';
-import { testimonialRoutes } from './routes/testimonials';
-import likesRoutes from './routes/likes';
-import homeRoutes from './routes/home'
-import challengeRoutes from './routes/challenges';
-import achievementRoutes from './routes/achievements';
-import dailyGoalRoutes from './routes/dailyGoals';
-import { teacherRoutes } from './routes/teachers';
-import userActivityRoutes from './routes/userActivity';
-import moderationRoutes from './routes/moderation';
-import { chatRoomService } from './services/chatRoomService';
-import { RealTimeMessagingService } from './services/realTimeMessagingService';
-import { MessageQueueWorker } from './workers/messageQueueWorker';
-import { ReminderSchedulerService } from './services/reminderSchedulerService';
-import { monitoringService } from './services/monitoringService';
-import { checkRedisHealth } from './config/redis';
-import { checkDatabaseHealth } from './config/database';
+import { config } from '@config/environment';
+import { logger } from '@shared/utils/logger';
+import { swaggerSpec } from '@config/swagger';
+import { errorHandler } from '@interfaces/http/middleware/errorHandler';
+import { notFoundHandler } from '@interfaces/http/middleware/notFoundHandler';
+import { authRoutes } from '@interfaces/http/routes/auth';
+import { userRoutes } from '@interfaces/http/routes/users';
+import { courseRoutes } from '@interfaces/http/routes/courses';
+import { testRoutes } from '@interfaces/http/routes/tests';
+import { subscriptionRoutes } from '@interfaces/http/routes/subscriptions';
+import { liveSessionRoutes } from '@interfaces/http/routes/liveSessions';
+import { notificationRoutes } from '@interfaces/http/routes/notifications';
+import { contentRoutes } from '@interfaces/http/routes/content';
+import { analyticsRoutes } from '@interfaces/http/routes/analytics';
+import { healthRoutes } from '@interfaces/http/routes/health';
+import pusherAuthRoutes from '@interfaces/http/routes/pusherAuth';
+import { adminRoutes } from '@interfaces/http/routes/admin';
+import { managerRoutes } from '@interfaces/http/routes/manager';
+import { postRoutes } from '@interfaces/http/routes/posts';
+import { favoriteRoutes } from '@interfaces/http/routes/favorites';
+import searchRoutes from '@interfaces/http/routes/searchRoutes';
+import commentRoutes from '@interfaces/http/routes/commentRoutes';
+import courseContentRoutes from '@interfaces/http/routes/courseContentRoutes';
+import fileUploadRoutes from '@interfaces/http/routes/fileUploadRoutes';
+import paymentRoutes from '@interfaces/http/routes/paymentRoutes';
+import agoraRoutes from '@interfaces/http/routes/agoraRoutes';
+import aiChatRoutes from '@interfaces/http/routes/aiChat';
+import voiceSimulationRoutes from '@interfaces/http/routes/voiceSimulation';
+import immigrationSimulationRoutes from '@interfaces/http/routes/immigrationSimulation';
+import floatingAiAssistantRoutes from '@interfaces/http/routes/floatingAiAssistant';
+import { requestLogger, errorLogger, performanceMonitor } from '@interfaces/http/middleware/requestLogger';
+import simulationRoutes from '@interfaces/http/routes/simulations';
+import aiRoutes from '@interfaces/http/routes/ai';
+import marketplaceRoutes from '@interfaces/http/routes/marketplaceRoutes';
+import marketplaceApiRoutes from '@interfaces/http/routes/marketplace';
+import contentManagementRoutes from '@interfaces/http/routes/contentManagement';
+import messagesRoutes from '@interfaces/http/routes/messages';
+import fallbackRoutes from '@interfaces/http/routes/fallback';
+import aiAssistantRoutes from '@interfaces/http/routes/aiAssistant';
+import enhancedFileManagementRoutes from '@interfaces/http/routes/enhancedFileManagement';
+import { successStoriesRoutes } from '@interfaces/http/routes/successStories';
+import { testimonialRoutes } from '@interfaces/http/routes/testimonials';
+import likesRoutes from '@interfaces/http/routes/likes';
+import homeRoutes from '@interfaces/http/routes/home'
+import challengeRoutes from '@interfaces/http/routes/challenges';
+import achievementRoutes from '@interfaces/http/routes/achievements';
+import dailyGoalRoutes from '@interfaces/http/routes/dailyGoals';
+import { teacherRoutes } from '@interfaces/http/routes/teachers';
+import userActivityRoutes from '@interfaces/http/routes/userActivity';
+import moderationRoutes from '@interfaces/http/routes/moderation';
+import { chatRoomService } from '@domain/use-cases/ChatRoomService';
+import { RealTimeMessagingService } from '@domain/use-cases/RealTimeMessagingService';
+import { MessageQueueWorker } from '@domain/use-cases/MessageQueueWorker';
+import { ReminderSchedulerService } from '@domain/use-cases/ReminderSchedulerService';
+import { monitoringService } from '@domain/use-cases/MonitoringService';
+import { checkRedisHealth } from '@config/redis';
+import { checkDatabaseHealth } from '@config/database';
 
 const app = express();
 const server = createServer(app);
@@ -93,7 +100,7 @@ app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (like mobile apps or curl requests)
     if (!origin) return callback(null, true);
-    
+
     // Check if origin is in allowed list
     if (allowedOrigins.includes(origin)) {
       callback(null, true);
@@ -264,17 +271,17 @@ server.listen(PORT, async () => {
   console.log(`📨 Real-time messaging service initialized`);
   console.log(`⚡ Message queue worker initialized`);
   console.log(`📊 Monitoring service started`);
-  
+
   // Check database health (actually test connection)
   const dbHealth = await checkDatabaseHealth();
   const dbStatus = dbHealth.healthy ? 'Connected' : 'Connection failed';
   console.log(`🔗 Database: ${dbStatus}`);
-  
+
   // Check Redis health (wait a bit for connection to establish)
   await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds for Redis to connect
   const redisHealth = await checkRedisHealth();
   console.log(`🔴 Redis: ${redisHealth ? 'Connected' : 'Not connected'}`);
-  
+
   // Start message queue worker
   try {
     await messageQueueWorker.start();
@@ -294,14 +301,26 @@ server.listen(PORT, async () => {
 
   // Initialize live session status update cron job (auto-change to LIVE 5 minutes before)
   try {
-    const { LiveSessionService } = await import('./services/liveSessionService');
+    const { LiveSessionService } = await import('@domain/use-cases/LiveSessionService');
     LiveSessionService.initializeCronJobs();
     console.log(`🔄 Live session status update cron job started`);
     logger.info(`🔄 Live session status update cron job started`);
   } catch (error) {
     console.error(`❌ Failed to start live session cron job:`, error);
   }
-  
+
+  // DATABASE HEARTBEAT: Keep Neon DB awake (prevent auto-sleep after 5 mins)
+  setInterval(async () => {
+    try {
+      const { prisma } = await import('@infrastructure/prisma/connection');
+      await prisma.$queryRaw`SELECT 1`;
+      // logger.debug('💓 Database heartbeat sent');
+    } catch (err) {
+      console.warn('⚠️ Database heartbeat failed:', err.message);
+    }
+  }, 4 * 60 * 1000); // Run every 4 minutes (Neon sleeps after 5)
+  console.log('💓 Database heartbeat scheduled (every 4 mins)');
+
   logger.info(`🚀 Server running on port ${PORT}`);
   logger.info(`📊 Environment: ${config.nodeEnv}`);
   logger.info(`🔗 Database: ${dbStatus}`);
@@ -315,36 +334,36 @@ server.listen(PORT, async () => {
 // Graceful shutdown
 process.on('SIGTERM', async () => {
   logger.info('SIGTERM received, shutting down gracefully');
-  
+
   // Stop services
   if (messageQueueWorker) {
     await messageQueueWorker.stop();
   }
-  
+
   // Stop reminder scheduler
   if (reminderSchedulerInterval) {
     ReminderSchedulerService.stopScheduler(reminderSchedulerInterval);
   }
-  
+
   monitoringService.stop();
-  
+
   process.exit(0);
 });
 
 process.on('SIGINT', async () => {
   logger.info('SIGINT received, shutting down gracefully');
-  
+
   // Stop services
   if (messageQueueWorker) {
     await messageQueueWorker.stop();
   }
-  
+
   // Stop reminder scheduler
   if (reminderSchedulerInterval) {
     ReminderSchedulerService.stopScheduler(reminderSchedulerInterval);
   }
-  
+
   monitoringService.stop();
-  
+
   process.exit(0);
 });

@@ -1,5 +1,5 @@
 import swaggerJsdoc from 'swagger-jsdoc';
-import { config } from './environment';
+import { config } from '@config/environment';
 
 const options: swaggerJsdoc.Options = {
   definition: {

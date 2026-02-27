@@ -3,7 +3,7 @@
  * Tests all 11 email services by sending test emails to periclesngon01@gmail.com
  */
 
-import { EmailService } from '../services/emailService';
+import { EmailService } from '@domain/use-cases/EmailService';
 
 const TEST_EMAIL = 'periclesngon01@gmail.com';
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';

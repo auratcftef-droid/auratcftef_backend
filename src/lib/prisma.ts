@@ -4,7 +4,8 @@ declare global {
   var __prisma: PrismaClient | undefined;
 }
 
-export const prisma = globalThis.__prisma || new PrismaClient({
+// Create Prisma Client instance with proper typing
+const prismaInstance = globalThis.__prisma || new PrismaClient({
   datasources: {
     db: {
       url: process.env.DATABASE_URL,
@@ -14,5 +15,8 @@ export const prisma = globalThis.__prisma || new PrismaClient({
 });
 
 if (process.env.NODE_ENV !== 'production') {
-  globalThis.__prisma = prisma;
+  globalThis.__prisma = prismaInstance;
 }
+
+// Export with explicit type to ensure TypeScript recognizes all models
+export const prisma: PrismaClient = prismaInstance;

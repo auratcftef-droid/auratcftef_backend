@@ -79,3 +79,5 @@ prisma/migrations/
 
 
 .env.backup*
+.env.production
+.env.dev

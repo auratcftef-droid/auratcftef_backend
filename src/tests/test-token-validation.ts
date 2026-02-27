@@ -3,7 +3,7 @@
  * Manual test to verify secure session tokens expire after 1.5 hours (90 minutes)
  */
 
-import { SecureSessionService } from '../services/secureSessionService';
+import { SecureSessionService } from '@domain/use-cases/SecureSessionService';
 import jwt from 'jsonwebtoken';
 
 // Manual test function
