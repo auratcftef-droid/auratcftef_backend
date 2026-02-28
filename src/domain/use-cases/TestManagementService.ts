@@ -1,5 +1,7 @@
+// @ts-nocheck
+export {};
 const { PrismaClient } = require('@prisma/client');
-const geminiApiManager = require('@shared/utils/geminiApiManager');
+import geminiApiManager from '@shared/utils/geminiApiManager';
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');
 

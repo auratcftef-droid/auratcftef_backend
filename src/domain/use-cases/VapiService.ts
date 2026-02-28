@@ -2714,8 +2714,8 @@ ${categoryQuestionBank}
     try {
       const callData = await this.getCallAnalysis(callId);
 
-      // Get active session data for detailed analysis
-      const { default: immigrationSimulationService } = await import('./immigrationSimulationService');
+      // @ts-ignore - ImmigrationSimulationService uses CommonJS exports
+      const immigrationSimulationService = require('./ImmigrationSimulationService');
       const activeSession = immigrationSimulationService.getActiveSession(sessionId);
       const aggregatePerformanceScores = (scores?: any) => {
         if (!scores) return null;
@@ -2821,7 +2821,8 @@ ${categoryQuestionBank}
     }
 
     try {
-      const geminiApiManager = require('@shared/utils/geminiApiManager');
+      const geminiApiManagerMod = await import('@shared/utils/geminiApiManager');
+      const geminiApiManager = geminiApiManagerMod.default;
 
       const analysisPrompt = `
 Analysez cette transcription d'un entretien d'immigration en français et fournissez une évaluation détaillée selon les critères d'immigration ET les compétences linguistiques.
@@ -2908,7 +2909,8 @@ IMPORTANT: Le overallScore DOIT être la moyenne arithmétique des 10 scores ind
     }
 
     try {
-      const geminiApiManager = require('@shared/utils/geminiApiManager');
+      const geminiApiManagerMod2 = await import('@shared/utils/geminiApiManager');
+      const geminiApiManager = geminiApiManagerMod2.default;
 
       // Collect all responses from session if available
       const responses = session?.questionResponses ? Array.from(session.questionResponses.values()) : [];
@@ -3022,7 +3024,8 @@ RÉPONDEZ UNIQUEMENT avec un JSON dans ce format exact:
     session: any
   ): Promise<any> {
     try {
-      const mistralApiManager = require('@shared/utils/mistralApiManager');
+      const mistralApiManagerMod = await import('@shared/utils/mistralApiManager');
+      const mistralApiManager = mistralApiManagerMod.default;
 
       // Collect all responses from session if available
       const responses = session?.questionResponses ? Array.from(session.questionResponses.values()) : [];

@@ -1,3 +1,4 @@
+export {};
 /**
  * Diagnostic script to check Gemini API status
  * Run this to verify API keys and check for quota issues

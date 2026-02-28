@@ -10,7 +10,7 @@
  * - Expression Orale (Speaking)
  */
 
-import { geminiApiManager } from '@shared/utils/geminiApiManager';
+import geminiApiManager from '@shared/utils/geminiApiManager';
 import { logger } from '@shared/utils/logger';
 
 export interface EvaluationRequest {
@@ -46,38 +46,38 @@ export class AIEvaluationService {
    */
   static async evaluateAnswer(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     // For MCQ and True/False - simple comparison
     if (question.type === 'multiple-choice' || question.type === 'true-false') {
       return this.evaluateMultipleChoice(question, userAnswer);
     }
-    
+
     // Route to category-specific evaluators
     switch (question.category.toUpperCase()) {
       case 'VOCABULARY':
       case 'VOCABULAIRE':
         return this.evaluateVocabulary(request);
-      
+
       case 'GRAMMAR':
       case 'GRAMMAIRE':
         return this.evaluateGrammar(request);
-      
+
       case 'READING':
       case 'COMPREHENSION_ECRITE':
         return this.evaluateReadingComprehension(request);
-      
+
       case 'LISTENING':
       case 'COMPREHENSION_ORALE':
         return this.evaluateListeningComprehension(request);
-      
+
       case 'WRITING':
       case 'EXPRESSION_ECRITE':
         return this.evaluateWriting(request);
-      
+
       case 'ORAL':
       case 'EXPRESSION_ORALE':
         return this.evaluateSpeaking(request);
-      
+
       default:
         return this.evaluateGeneric(request);
     }
@@ -88,13 +88,13 @@ export class AIEvaluationService {
    */
   private static evaluateMultipleChoice(question: any, userAnswer: any): EvaluationResponse {
     const isCorrect = String(userAnswer) === String(question.correctAnswer);
-    
+
     return {
       isCorrect,
       score: isCorrect ? question.points : 0,
       maxScore: question.points,
-      feedback: isCorrect 
-        ? 'Bonne réponse !' 
+      feedback: isCorrect
+        ? 'Bonne réponse !'
         : `Réponse incorrecte. La bonne réponse était: ${this.formatCorrectAnswer(question.correctAnswer, question.options)}`,
       strengths: isCorrect ? ['Bonne compréhension de la question'] : undefined,
       mistakes: !isCorrect ? ['Choix incorrect'] : undefined
@@ -111,10 +111,10 @@ export class AIEvaluationService {
    */
   static async evaluateVocabulary(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     try {
       const prompt = this.getVocabularyEvaluationPrompt(question, userAnswer);
-      
+
       const response = await geminiApiManager.makeRequest(async (model) => {
         const result = await model.generateContent(prompt);
         const response = await result.response;
@@ -228,10 +228,10 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
    */
   static async evaluateGrammar(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     try {
       const prompt = this.getGrammarEvaluationPrompt(question, userAnswer);
-      
+
       const response = await geminiApiManager.makeRequest(async (model) => {
         const result = await model.generateContent(prompt);
         const response = await result.response;
@@ -349,16 +349,16 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
    */
   private static async evaluateReadingComprehension(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     try {
       // For MCQ questions, use standard evaluation
       if (question.type === 'multiple-choice' || question.type === 'true-false') {
         return this.evaluateMultipleChoice(question, userAnswer);
       }
-      
+
       // For short-answer questions, use AI evaluation
       const prompt = this.getReadingComprehensionEvaluationPrompt(question, userAnswer);
-      
+
       const response = await geminiApiManager.makeRequest(async (model) => {
         const result = await model.generateContent(prompt);
         const response = await result.response;
@@ -429,10 +429,10 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
    */
   private static async evaluateWriting(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     try {
       const prompt = this.getWritingEvaluationPrompt(question, userAnswer);
-      
+
       const response = await geminiApiManager.makeRequest(async (model) => {
         const result = await model.generateContent(prompt);
         const response = await result.response;
@@ -617,7 +617,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
       }
 
       const parsed = JSON.parse(jsonMatch[0]);
-      
+
       // Extract detailed scores
       const detailed = parsed.detailedEvaluation || {};
       const vocabulary = detailed.vocabulary?.score || 0;
@@ -683,12 +683,12 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
    */
   private static async evaluateSpeaking(request: EvaluationRequest): Promise<EvaluationResponse> {
     const { question, userAnswer } = request;
-    
+
     try {
       // userAnswer format: "transcription|AUDIO_URL:url" or just "transcription"
       let transcription = '';
       let audioUrl = '';
-      
+
       if (typeof userAnswer === 'string') {
         // Check if answer contains audio URL
         if (userAnswer.includes('|AUDIO_URL:')) {
@@ -705,7 +705,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
       } else {
         transcription = String(userAnswer);
       }
-      
+
       // If we have audio URL but no transcription, try to get transcription
       // For now, we'll use the transcription if available, otherwise use a placeholder
       if (audioUrl && !transcription) {
@@ -715,7 +715,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
       }
 
       const prompt = this.getSpeakingEvaluationPrompt(question, transcription);
-      
+
       const response = await geminiApiManager.makeRequest(async (model) => {
         const result = await model.generateContent(prompt);
         const response = await result.response;
@@ -859,7 +859,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
       }
 
       const parsed = JSON.parse(jsonMatch[0]);
-      
+
       // Extract detailed scores
       const detailed = parsed.detailedEvaluation || {};
       const pronunciation = detailed.pronunciation?.score || 0;
@@ -944,7 +944,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
     } catch (error) {
       logger.warn('Failed to parse evaluation response', { error, response });
     }
-    
+
     return {
       isCorrect: false,
       score: 0,
@@ -958,7 +958,7 @@ Réponds UNIQUEMENT avec le JSON valide, sans texte supplémentaire.
    */
   private static getFallbackResponse(question: any, userAnswer: any): EvaluationResponse {
     const isCorrect = String(userAnswer).toLowerCase().trim() === String(question.correctAnswer).toLowerCase().trim();
-    
+
     return {
       isCorrect,
       score: isCorrect ? question.points : 0,

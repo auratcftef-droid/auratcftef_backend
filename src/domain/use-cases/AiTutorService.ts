@@ -1,3 +1,5 @@
+// @ts-nocheck
+export {};
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 // Initialize Gemini AI with the provided API key

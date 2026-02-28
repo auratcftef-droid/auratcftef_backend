@@ -1,3 +1,5 @@
+// @ts-nocheck
+export {};
 const { PrismaClient } = require('@prisma/client');
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');

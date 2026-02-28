@@ -1,3 +1,5 @@
+// @ts-nocheck
+export {};
 // Use centralized prisma instance (same as voice simulation service)
 // This ensures we use the correct Prisma Client that matches the schema
 // Voice simulation uses: import { prisma } from '@/lib/prisma'
@@ -17,7 +19,7 @@ const prisma = new PrismaClient({
   },
 });
 
-const geminiApiManager = require('@shared/utils/geminiApiManager');
+import geminiApiManager from '@shared/utils/geminiApiManager';
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');
 
@@ -2029,7 +2031,7 @@ class ImmigrationSimulationService {
         });
 
         if (user) {
-          const { EmailService } = await import('./emailService');
+          const { EmailService } = await import('./EmailService');
 
           // Map immigration type to display name
           const typeNames = {
@@ -2154,10 +2156,10 @@ class ImmigrationSimulationService {
 
         if (user) {
           // Use email service for rescheduling confirmation
-          const { EmailService } = await import('./emailService');
+          const { EmailService } = await import('./EmailService');
 
           // Generate temporary token for access link
-          const { default: TemporaryTokenService } = await import('./temporaryTokenService');
+          const { default: TemporaryTokenService } = await import('./TemporaryTokenService');
           const token = await TemporaryTokenService.generateToken(
             userId,
             rescheduledSimulation.id,
@@ -2212,7 +2214,7 @@ class ImmigrationSimulationService {
 
       // Generate temporary token for secure access
       // Token expires 2 minutes after simulation ends (when student/AI hangs up)
-      const { default: TemporaryTokenService } = await import('./temporaryTokenService');
+      const { default: TemporaryTokenService } = await import('./TemporaryTokenService');
 
       // Extract scheduledDate from session (stored in personalInfo JSON or passed directly)
       let scheduledDate = null;
@@ -2320,7 +2322,7 @@ class ImmigrationSimulationService {
       };
       const topicName = topicNames[session.immigrationType] || session.immigrationType;
 
-      const { EmailService } = require('./emailService');
+      const { EmailService } = require('./EmailService');
       const emailData = {
         firstName: session.user.firstName,
         email: session.user.email,
