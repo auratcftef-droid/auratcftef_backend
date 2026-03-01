@@ -9,7 +9,7 @@
     "dev:staging": "NODE_ENV=development nodemon --exec \"ts-node --transpile-only -r tsconfig-paths/register src/server.ts\"",
     "build": "NODE_OPTIONS=--max-old-space-size=4096 tsc && tsc-alias",
     "copy:js": "echo 'No JS files to copy'",
-    "postinstall": "npx prisma generate && npx prisma db push --skip-generate",
+    "postinstall": "npx prisma generate",
     "start": "node dist/server.js",
     "start:prod": "node dist/server.js",
     "lint": "eslint src/**/*.ts",
