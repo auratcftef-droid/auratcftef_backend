@@ -219,8 +219,9 @@ export class EmailService {
 
   /**
    * Get logo as base64 data URI for emails (embedded directly)
+   * ASYNC version to prevent blocking the event loop
    */
-  private static getLogoDataUri(): string {
+  private static async getLogoDataUri(): Promise<string> {
     try {
       // Try multiple possible paths for the logo
       const possiblePaths = [
@@ -233,14 +234,20 @@ export class EmailService {
       ];
 
       for (const logoPath of possiblePaths) {
-        if (fs.existsSync(logoPath)) {
-          const logoBuffer = fs.readFileSync(logoPath);
+        try {
+          // Use async access check instead of existsSync
+          await fs.promises.access(logoPath, fs.constants.F_OK);
+          // Use async readFile instead of readFileSync
+          const logoBuffer = await fs.promises.readFile(logoPath);
           const base64 = logoBuffer.toString('base64');
           logger.info('Logo loaded successfully from:', logoPath);
           return `data:image/png;base64,${base64}`;
+        } catch {
+          // File doesn't exist at this path, continue to next
+          continue;
         }
       }
-      
+
       // If logo not found, log warning and return empty string
       logger.warn('Logo file not found in any of the expected paths. Using text fallback.');
       return '';
@@ -252,9 +259,10 @@ export class EmailService {
 
   /**
    * Wrap email HTML content with professional design (no emojis, clean layout)
+   * ASYNC version to support async logo loading
    */
-  private static wrapEmailWithProfessionalDesign(htmlContent: string): string {
-    const logoDataUri = this.getLogoDataUri();
+  private static async wrapEmailWithProfessionalDesign(htmlContent: string): Promise<string> {
+    const logoDataUri = await this.getLogoDataUri();
     
     // Extract body content from existing HTML (remove DOCTYPE, html, head, body tags if present)
     let bodyContent = htmlContent;
@@ -536,7 +544,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -585,7 +593,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -633,7 +641,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -689,7 +697,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -753,7 +761,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -853,7 +861,7 @@ export class EmailService {
       await this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
       
       console.log('✅ EmailService: Voice simulation booking email sent successfully to:', data.email);
@@ -926,7 +934,7 @@ export class EmailService {
       await this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
       
       console.log('✅ EmailService: Voice simulation rescheduling email sent successfully to:', data.email);
@@ -1010,7 +1018,7 @@ export class EmailService {
       return this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
     } catch (error) {
       console.error('Error sending voice simulation reminder email:', error);
@@ -1087,7 +1095,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
@@ -1134,7 +1142,7 @@ export class EmailService {
       return this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
     } catch (error) {
       console.error('Error sending voice simulation cancellation email:', error);
@@ -1241,7 +1249,7 @@ export class EmailService {
       return this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
     } catch (error) {
       console.error('Error sending immigration simulation confirmation email:', error);
@@ -1303,7 +1311,7 @@ export class EmailService {
       return this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
     } catch (error) {
       console.error('Error sending immigration simulation cancellation email:', error);
@@ -1416,7 +1424,7 @@ export class EmailService {
       await this.sendEmail({
         to: data.to,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
       
       console.log('✅ EmailService: Immigration simulation rescheduling email sent successfully to:', data.to);
@@ -1524,7 +1532,7 @@ export class EmailService {
       return this.sendEmail({
         to: data.email,
         subject,
-        html: this.wrapEmailWithProfessionalDesign(html)
+        html: await this.wrapEmailWithProfessionalDesign(html)
       });
     } catch (error) {
       console.error('Error sending immigration simulation reminder email:', error);
@@ -1687,7 +1695,7 @@ export class EmailService {
     return this.sendEmail({
       to: data.email,
       subject,
-      html: this.wrapEmailWithProfessionalDesign(html)
+      html: await this.wrapEmailWithProfessionalDesign(html)
     });
   }
 
