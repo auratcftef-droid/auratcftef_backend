@@ -4,34 +4,33 @@ import { AuthenticationError, AuthorizationError } from '@interfaces/http/middle
 import { UserRole, SubscriptionTier } from '@prisma/client';
 import { JWTPayload } from '@shared/types';
 import { logger } from '@shared/utils/logger';
+import { cacheService } from '@domain/use-cases/CacheService';
+import { SessionService } from '@domain/use-cases/SessionService';
+import { getAuthError, detectLang } from '@shared/utils/authErrors';
 
 // Extend Express Request interface to include user
 declare global {
   namespace Express {
     interface Request {
       user?: JWTPayload;
+      lang?: 'fr' | 'en'; // Detected language for bilingual responses
     }
   }
 }
 
 /**
- * Authentication middleware - verifies JWT token
+ * Authentication middleware - verifies JWT token and enforces 30-min inactivity.
  */
-export const authenticate = (req: Request, res: Response, next: NextFunction): void => {
+export const authenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  const lang = detectLang(req.headers['accept-language']);
+  req.lang = lang;
+
   try {
     const authHeader = req.headers.authorization;
 
-    console.log('🔐 Authenticate middleware called:', {
-      hasAuthHeader: !!authHeader,
-      authHeaderLength: authHeader?.length || 0,
-      authPreview: authHeader?.substring(0, 30) + '...' || 'none',
-      path: req.path,
-      method: req.method
-    });
-
     if (!authHeader) {
-      console.error('❌ No authorization header found');
-      throw new AuthenticationError('Authorization header is required');
+      res.status(401).json({ success: false, message: getAuthError('TOKEN_REQUIRED', lang) });
+      return;
     }
 
     const token = authHeader.startsWith('Bearer ')
@@ -39,75 +38,80 @@ export const authenticate = (req: Request, res: Response, next: NextFunction): v
       : authHeader;
 
     if (!token || token === 'null' || token === 'undefined') {
-      console.error('❌ Invalid token:', { token: token?.substring(0, 20) + '...' });
-      throw new AuthenticationError('Token is required');
+      res.status(401).json({ success: false, message: getAuthError('TOKEN_REQUIRED', lang) });
+      return;
     }
 
-    console.log('🔍 Verifying token...', {
-      tokenLength: token.length,
-      tokenPreview: token.substring(0, 30) + '...'
-    });
-
     // Verify and decode the token
-    const decoded = JWTService.verifyAccessToken(token);
+    const decoded = JWTService.verifyAccessToken(token) as any;
+
+    // Check if this token's jti has been blacklisted (e.g. user explicitly logged out)
+    if (decoded.jti) {
+      const isBlacklisted = await cacheService.isJtiBlacklisted(decoded.jti);
+      if (isBlacklisted) {
+        logger.warn('Rejected blacklisted JWT token', { userId: decoded.userId, jti: decoded.jti?.slice(0, 8) });
+        res.status(401).json({ success: false, message: getAuthError('TOKEN_REVOKED', lang) });
+        return;
+      }
+    }
+
+    // ── 30-minute inactivity check ─────────────────────────────────────────
+    const { inactive } = await SessionService.checkInactivity(decoded.userId);
+    if (inactive) {
+      // Blacklist the token and reject — session expired due to inactivity
+      if (decoded.jti && decoded.exp) {
+        const remainingMs = Math.max((decoded.exp - Math.floor(Date.now() / 1000)) * 1000, 0);
+        if (remainingMs > 0) await cacheService.blacklistJti(decoded.jti, remainingMs);
+      }
+      logger.info('Session expired due to inactivity', { userId: decoded.userId });
+      res.status(401).json({
+        success: false,
+        message: getAuthError('SESSION_EXPIRED_INACTIVITY', lang),
+        code: 'SESSION_EXPIRED_INACTIVITY'
+      });
+      return;
+    }
+
+    // Record activity (current route) on every authenticated request
+    const currentRoute = req.path ?? '/';
+    await SessionService.recordActivity(decoded.userId, currentRoute).catch(() => { }); // non-fatal
 
     // Attach user info to request
     req.user = decoded;
-
-    console.log('✅ User authenticated successfully:', {
-      userId: decoded.userId,
-      id: decoded.id,
-      email: decoded.email,
-      role: decoded.role,
-      hasUserId: !!decoded.userId,
-      hasId: !!decoded.id
-    });
-
-    logger.debug('User authenticated', {
-      userId: decoded.userId,
-      email: decoded.email,
-      role: decoded.role
-    });
-
     next();
   } catch (error) {
-    console.error('❌ Authentication failed:', {
+    logger.warn('Authentication failed', {
       error: error instanceof Error ? error.message : error,
       path: req.path,
       method: req.method
     });
 
-    let message = 'Authentication required';
+    let message = getAuthError('TOKEN_REQUIRED', lang);
     if (error instanceof Error) {
       if (error.message.includes('expired')) {
-        message = 'Token has expired';
-      } else if (error.message.includes('invalid')) {
-        message = 'Invalid token';
-      } else {
-        message = error.message;
+        message = getAuthError('TOKEN_EXPIRED', lang);
+      } else if (error.message.includes('invalid') || error.message.includes('revoked')) {
+        message = getAuthError('TOKEN_INVALID', lang);
       }
     }
 
-    res.status(401).json({
-      success: false,
-      message: message
-    });
+    res.status(401).json({ success: false, message });
   }
 };
 
 /**
  * Optional authentication middleware - doesn't throw error if no token
  */
-export const optionalAuthenticate = (req: Request, res: Response, next: NextFunction): void => {
+export const optionalAuthenticate = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const authHeader = req.headers.authorization;
-    
+
     if (!authHeader) {
       return next();
     }
 
-    const token = authHeader.startsWith('Bearer ') 
-      ? authHeader.substring(7) 
+    const token = authHeader.startsWith('Bearer ')
+      ? authHeader.substring(7)
       : authHeader;
 
     if (!token) {
@@ -115,9 +119,17 @@ export const optionalAuthenticate = (req: Request, res: Response, next: NextFunc
     }
 
     // Verify and decode the token
-    const decoded = JWTService.verifyAccessToken(token);
+    const decoded = JWTService.verifyAccessToken(token) as any;
+
+    // Skip blacklisted tokens silently (optional auth — just don't attach user)
+    if (decoded.jti) {
+      const isBlacklisted = await cacheService.isJtiBlacklisted(decoded.jti);
+      if (isBlacklisted) {
+        return next();
+      }
+    }
+
     req.user = decoded;
-    
     next();
   } catch (error) {
     // Don't throw error for optional auth, just continue without user
@@ -199,9 +211,9 @@ export const authorizeResourceOwner = (resourceUserIdField: string = 'userId') =
       }
 
       // Get resource user ID from request params, body, or query
-      const resourceUserId = req.params[resourceUserIdField] || 
-                           req.body[resourceUserIdField] || 
-                           req.query[resourceUserIdField];
+      const resourceUserId = req.params[resourceUserIdField] ||
+        req.body[resourceUserIdField] ||
+        req.query[resourceUserIdField];
 
       if (!resourceUserId) {
         throw new AuthorizationError('Resource user ID not found');
@@ -223,8 +235,8 @@ export const authorizeResourceOwner = (resourceUserIdField: string = 'userId') =
  * Manager authorization middleware (Junior, Senior, or Admin)
  */
 export const requireManager = authorize(
-  UserRole.JUNIOR_MANAGER, 
-  UserRole.SENIOR_MANAGER, 
+  UserRole.JUNIOR_MANAGER,
+  UserRole.SENIOR_MANAGER,
   UserRole.ADMIN
 );
 
@@ -232,7 +244,7 @@ export const requireManager = authorize(
  * Senior manager authorization middleware (Senior or Admin)
  */
 export const requireSeniorManager = authorize(
-  UserRole.SENIOR_MANAGER, 
+  UserRole.SENIOR_MANAGER,
   UserRole.ADMIN
 );
 
@@ -252,7 +264,7 @@ export const requireRole = (roles: UserRole[]) => {
  * Premium subscription authorization middleware
  */
 export const requirePremium = requireSubscriptionTier(
-  SubscriptionTier.PREMIUM, 
+  SubscriptionTier.PREMIUM,
   SubscriptionTier.PRO
 );
 
@@ -261,6 +273,6 @@ export const requirePremium = requireSubscriptionTier(
  */
 export const requirePaidSubscription = requireSubscriptionTier(
   SubscriptionTier.ESSENTIAL,
-  SubscriptionTier.PREMIUM, 
+  SubscriptionTier.PREMIUM,
   SubscriptionTier.PRO
 );

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { LiveSessionController } from '@interfaces/http/controllers/liveSessionController';
 import { validate, validateParams, commonSchemas } from '@interfaces/http/middleware/validation';
 import { authenticate, requireManager, optionalAuthenticate } from '@interfaces/http/middleware/auth';
+import { requireQuota } from '@interfaces/http/middleware/requirePlan';
 import Joi from 'joi';
 
 const router = Router();
@@ -109,6 +110,7 @@ router.post('/:sessionId/register',
  */
 router.post('/:sessionId/join',
   authenticate,
+  requireQuota('LIVE_SESSION'),
   validateParams({ sessionId: commonSchemas.id }),
   LiveSessionController.registerForSession
 );

@@ -28,10 +28,10 @@ export class CourseContentController {
         message: 'Course created successfully'
       });
     } catch (error) {
-      logger.error('Failed to create course', { 
+      logger.error('Failed to create course', {
         body: req.body,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof ValidationError) {
@@ -87,10 +87,10 @@ export class CourseContentController {
         message: `Retrieved ${result.courses.length} courses`
       });
     } catch (error) {
-      logger.error('Failed to get courses', { 
+      logger.error('Failed to get courses', {
         query: req.query,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof ValidationError) {
@@ -120,7 +120,43 @@ export class CourseContentController {
   static async getCourseById(req: Request, res: Response): Promise<void> {
     try {
       const { courseId } = req.params;
-      const userId = req.user?.userId;
+      const userId = req.user?.userId || req.user?.id;
+
+      let courseReq = null;
+      try {
+        const { prisma } = await import('@infrastructure/prisma/connection');
+        courseReq = await prisma.course.findUnique({
+          where: { id: courseId },
+          select: { requiredTier: true }
+        });
+
+        if (!courseReq) {
+          throw new NotFoundError('Course not found');
+        }
+
+        // Only enforce tier if the user is fetching course details (they probably shouldn't see full payload without tier)
+        if (userId) {
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { subscriptionTier: true }
+          });
+
+          const tierValues: Record<string, number> = { FREE: 0, ESSENTIAL: 1, PREMIUM: 2, PRO: 3 };
+          const userTierValue = tierValues[user?.subscriptionTier || 'FREE'] || 0;
+          const requiredTierValue = tierValues[courseReq.requiredTier] || 0;
+
+          if (userTierValue < requiredTierValue) {
+            throw new ForbiddenError(`Ce cours nécessite un abonnement ${courseReq.requiredTier} ou supérieur.`);
+          }
+        } else if (courseReq.requiredTier !== 'FREE') {
+          throw new ForbiddenError(`Ce cours nécessite un abonnement ${courseReq.requiredTier} ou supérieur.`);
+        }
+      } catch (err: any) {
+        if (err instanceof NotFoundError || err instanceof ForbiddenError) {
+          throw err;
+        }
+        logger.error('Failed to check course tier requirement', err);
+      }
 
       const course = await CourseContentService.getCourseById(courseId, userId);
 
@@ -130,10 +166,10 @@ export class CourseContentController {
         message: 'Course retrieved successfully'
       });
     } catch (error) {
-      logger.error('Failed to get course by ID', { 
+      logger.error('Failed to get course by ID', {
         courseId: req.params.courseId,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -178,11 +214,11 @@ export class CourseContentController {
         message: 'Course updated successfully'
       });
     } catch (error) {
-      logger.error('Failed to update course', { 
+      logger.error('Failed to update course', {
         courseId: req.params.courseId,
         body: req.body,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -237,10 +273,10 @@ export class CourseContentController {
         message: 'Course deleted successfully'
       });
     } catch (error) {
-      logger.error('Failed to delete course', { 
+      logger.error('Failed to delete course', {
         courseId: req.params.courseId,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -288,10 +324,10 @@ export class CourseContentController {
         message: 'Successfully enrolled in course'
       });
     } catch (error) {
-      logger.error('Failed to enroll in course', { 
+      logger.error('Failed to enroll in course', {
         courseId: req.params.courseId,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -352,9 +388,9 @@ export class CourseContentController {
         message: `Retrieved ${result.courses.length} enrolled courses`
       });
     } catch (error) {
-      logger.error('Failed to get user enrolled courses', { 
+      logger.error('Failed to get user enrolled courses', {
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof ValidationError) {
@@ -405,11 +441,11 @@ export class LessonController {
         message: 'Lesson created successfully'
       });
     } catch (error) {
-      logger.error('Failed to create lesson', { 
+      logger.error('Failed to create lesson', {
         courseId: req.params.courseId,
         body: req.body,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -465,10 +501,10 @@ export class LessonController {
         message: 'Lesson marked as completed'
       });
     } catch (error) {
-      logger.error('Failed to mark lesson as completed', { 
+      logger.error('Failed to mark lesson as completed', {
         lessonId: req.params.lessonId,
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof NotFoundError) {
@@ -514,6 +550,40 @@ export class LessonController {
   static async getCourseLessons(req: Request, res: Response): Promise<void> {
     try {
       const { courseId } = req.params;
+      const userId = req.user?.userId || req.user?.id;
+
+      try {
+        const { prisma } = await import('@infrastructure/prisma/connection');
+        const courseReq = await prisma.course.findUnique({
+          where: { id: courseId },
+          select: { requiredTier: true }
+        });
+
+        if (!courseReq) {
+          throw new NotFoundError('Course not found');
+        }
+
+        if (userId) {
+          const user = await prisma.user.findUnique({
+            where: { id: userId },
+            select: { subscriptionTier: true }
+          });
+
+          const tierValues: Record<string, number> = { FREE: 0, ESSENTIAL: 1, PREMIUM: 2, PRO: 3 };
+          const userTierValue = tierValues[user?.subscriptionTier || 'FREE'] || 0;
+          const requiredTierValue = tierValues[courseReq.requiredTier] || 0;
+
+          if (userTierValue < requiredTierValue) {
+            throw new ForbiddenError(`Accès refusé. Ce contenu nécessite le plan ${courseReq.requiredTier}.`);
+          }
+        } else if (courseReq.requiredTier !== 'FREE') {
+          throw new ForbiddenError(`Accès refusé. Ce contenu nécessite le plan ${courseReq.requiredTier}.`);
+        }
+      } catch (err: any) {
+        if (err instanceof NotFoundError || err instanceof ForbiddenError) {
+          throw err;
+        }
+      }
 
       const lessons = await LessonService.getCourseLessons(courseId);
 
@@ -534,6 +604,14 @@ export class LessonController {
           error: {
             message: error.message,
             code: 'COURSE_NOT_FOUND'
+          }
+        });
+      } else if (error instanceof ForbiddenError) {
+        res.status(403).json({
+          success: false,
+          error: {
+            message: error.message,
+            code: 'FORBIDDEN'
           }
         });
       } else {

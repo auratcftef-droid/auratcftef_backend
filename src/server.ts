@@ -150,6 +150,8 @@ if (config.nodeEnv === 'production') {
   app.use('/api/auth/change-password', sensitiveRateLimit);
   app.use('/api/upload/', uploadRateLimit);
   app.use('/api/ai-chat/', aiChatRateLimit);
+  app.use('/api/ai/', aiChatRateLimit);           // Course content gen, quiz gen, etc.
+  app.use('/api/ai-assistant/', aiChatRateLimit); // Voice/text assistant
   console.log('🔒 Production rate limiting enabled with tiered limits');
 } else {
   // Development: Use basic rate limiting or disable
@@ -307,6 +309,16 @@ server.listen(PORT, async () => {
     logger.info(`🔄 Live session status update cron job started`);
   } catch (error) {
     console.error(`❌ Failed to start live session cron job:`, error);
+  }
+
+  // Initialize usage tracker quota reset cron job
+  try {
+    const { UsageTracker } = await import('@domain/use-cases/subscriptions/UsageTracker');
+    UsageTracker.initializeCronJobs();
+    console.log(`🔄 Usage tracker quota reset cron job started`);
+    logger.info(`🔄 Usage tracker quota reset cron job started`);
+  } catch (error) {
+    console.error(`❌ Failed to start usage tracker cron job:`, error);
   }
 
   // DATABASE HEARTBEAT: Keep Neon DB awake (prevent auto-sleep after 5 mins)

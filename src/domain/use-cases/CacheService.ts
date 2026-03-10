@@ -269,6 +269,30 @@ class CacheService {
   static getUserPattern(userId: string): string {
     return `*:user:${userId}`;
   }
+  // ===== JWT Token Blacklisting =====
+
+  /**
+   * Blacklist a JWT token's unique ID (jti) on logout.
+   * Stores the jti in cache until the token would have expired naturally.
+   * @param jti   - The `jti` claim from the JWT (uuid)
+   * @param ttlMs - Remaining lifetime of the token in ms (usually 24h)
+   */
+  async blacklistJti(jti: string, ttlMs: number): Promise<void> {
+    // Use a short prefix so we can scan/delete all JWT blacklist keys if needed
+    const key = `jwt:blacklist:${jti}`;
+    await this.set(key, '1', ttlMs);
+    logger.debug('JWT token blacklisted', { jti: jti.slice(0, 8) + '...' });
+  }
+
+  /**
+   * Check if a JWT's jti has been blacklisted (i.e. the token was explicitly revoked).
+   * Returns true if the token should be rejected.
+   */
+  async isJtiBlacklisted(jti: string): Promise<boolean> {
+    const key = `jwt:blacklist:${jti}`;
+    const value = await this.get<string>(key);
+    return value === '1';
+  }
 }
 
 // Singleton instance

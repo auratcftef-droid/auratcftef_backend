@@ -79,8 +79,8 @@ const filterValidImmigrationSimulations = (simulations: any[] = []) => {
     }));
 };
 
-// Import the immigration simulation service
-const ImmigrationSimulationService = require('@domain/use-cases/ImmigrationSimulationService');
+import { requireQuota } from '../middleware/requirePlan';
+import ImmigrationSimulationService from '@domain/use-cases/ImmigrationSimulationService';
 
 // STUDENT ROUTES
 
@@ -309,6 +309,7 @@ router.post('/create',
   requestLogger,
   authenticate,
   validate(immigrationSimulationSchemas.create),
+  requireQuota('IMMIGRATION'), // Applied requireQuota here
   async (req, res) => {
     try {
       const userId = req.user.id;
@@ -863,7 +864,7 @@ router.get('/:id', authenticate, async (req, res) => {
  * @desc Book a new immigration simulation (AUTO or MANUAL)
  * @access Private (Student)
  */
-router.post('/book', authenticate, async (req, res) => {
+router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res) => { // Applied requireQuota here
   try {
     const userId = (req as any).user?.userId || req.user.id;
     const { bookingType, preferredDates, country, immigrationType, level, personalInfo, voicePreference, questionsData } = req.body;
@@ -1069,7 +1070,7 @@ router.delete('/delete/:id', authenticate, async (req, res) => {
     const userId = (req as any).user?.userId || req.user.id;
     const language = I18nService.getLanguageFromRequest(req);
 
-    const result = await ImmigrationSimulationService.deleteImmigrationSimulation(id, userId, language);
+    const result = await (ImmigrationSimulationService as any).deleteImmigrationSimulation(id, userId, language);
 
     res.json({
       success: true,
@@ -1096,7 +1097,7 @@ router.delete('/delete/:id', authenticate, async (req, res) => {
  */
 router.post('/admin/mark-expired', requireRole(['ADMIN', 'SENIOR_MANAGER']), async (req, res) => {
   try {
-    const result = await ImmigrationSimulationService.markExpiredImmigrationSessions();
+    const result = await ImmigrationSimulationService.markExpiredSessions();
 
     res.json({
       success: true,

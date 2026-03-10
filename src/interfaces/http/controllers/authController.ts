@@ -16,18 +16,15 @@ export class AuthController {
 
     const response: ApiResponse = {
       success: true,
-      data: {
-        user: result.user,
-        tokens: result.tokens
-      },
-      message: 'User registered successfully'
+      message: result.message
     };
 
-    logger.info('User registration successful', {
-      userId: result.user.id,
-      email: result.user.email
+    logger.info('Registration request processed (Blind)', {
+      userId: result.userId,
+      email: result.email
     });
 
+    // We return 201 for consistency but hide whether the user was actually created or already existed
     res.status(201).json(response);
   });
 
@@ -104,8 +101,15 @@ export class AuthController {
   static logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { refreshToken } = req.body;
 
+    // Extract access token from Authorization header so we can blacklist it immediately.
+    // This prevents a stolen token from being usable for its remaining 24h window.
+    const authHeader = req.headers.authorization;
+    const accessToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.substring(7)
+      : undefined;
+
     if (refreshToken) {
-      await AuthService.logout(refreshToken);
+      await AuthService.logout(refreshToken, accessToken);
     }
 
     const response: ApiResponse = {
@@ -138,6 +142,70 @@ export class AuthController {
     };
 
     res.status(200).json(response);
+  });
+
+  /**
+   * Get all active sessions for the current user
+   */
+  static getSessions = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user?.userId || req.user?.id;
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
+    const { SessionService } = await import('@domain/use-cases/SessionService');
+    const sessions = await SessionService.getUserSessions(userId);
+
+    res.status(200).json({
+      success: true,
+      data: { sessions },
+      message: 'Sessions retrieved successfully'
+    });
+  });
+
+  /**
+   * Revoke a specific session (device)
+   */
+  static revokeSession = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user?.userId || req.user?.id;
+    const { sessionId } = req.params;
+
+    if (!userId) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
+    const { SessionService } = await import('@domain/use-cases/SessionService');
+    const revoked = await SessionService.revokeSession(userId, sessionId);
+
+    if (!revoked) {
+      res.status(404).json({ success: false, message: 'Session not found or already revoked' });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Session revoked successfully'
+    });
+  });
+
+  /**
+   * Silent check for Google auth (and general session validation)
+   */
+  static silentCheck = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader) {
+      res.status(401).json({ success: false, message: 'Authentication required' });
+      return;
+    }
+
+    // Since this hits the JWT verification middleware, if it gets here, the token is valid.
+    // We just return a success response so the frontend knows the session is still active.
+    res.status(200).json({
+      success: true,
+      message: 'Session is active'
+    });
   });
 
   /**

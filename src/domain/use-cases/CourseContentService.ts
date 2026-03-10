@@ -121,10 +121,10 @@ export class CourseContentService {
         }
       });
 
-      logger.info('Course created', { 
-        courseId: course.id, 
+      logger.info('Course created', {
+        courseId: course.id,
         title: course.title,
-        createdById 
+        createdById
       });
 
       return {
@@ -256,10 +256,10 @@ export class CourseContentService {
         }
       });
 
-      logger.info('Course updated', { 
-        courseId, 
+      logger.info('Course updated', {
+        courseId,
         title: updatedCourse.title,
-        userId 
+        userId
       });
 
       return {
@@ -563,13 +563,13 @@ export class CourseContentService {
       // Find course and verify ownership
       const course = await prisma.course.findUnique({
         where: { id: courseId },
-        select: { 
-          id: true, 
-          createdById: true, 
+        select: {
+          id: true,
+          createdById: true,
           title: true,
-          _count: { 
-            select: { enrollments: true } 
-          } 
+          _count: {
+            select: { enrollments: true }
+          }
         }
       });
 
@@ -619,6 +619,7 @@ export class CourseContentService {
           id: true,
           title: true,
           isPublished: true,
+          requiredTier: true,
           _count: { select: { lessons_data: true } }
         }
       });
@@ -629,6 +630,30 @@ export class CourseContentService {
 
       if (!course.isPublished) {
         throw new ForbiddenError('Cannot enroll in unpublished course');
+      }
+
+      // Check user tier
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { subscriptionTier: true }
+      });
+
+      if (!user) {
+        throw new NotFoundError('User not found');
+      }
+
+      const tierValues: Record<string, number> = {
+        FREE: 0,
+        ESSENTIAL: 1,
+        PREMIUM: 2,
+        PRO: 3
+      };
+
+      const userTierValue = tierValues[user.subscriptionTier] || 0;
+      const requiredTierValue = tierValues[course.requiredTier] || 0;
+
+      if (userTierValue < requiredTierValue) {
+        throw new ForbiddenError(`Ce cours nécessite un abonnement ${course.requiredTier} ou supérieur.`);
       }
 
       // Check if already enrolled
@@ -959,7 +984,7 @@ export class LessonService {
         where: { courseId: lesson.courseId },
         select: { id: true }
       });
-      
+
       const completedLessons = await prisma.lessonCompletion.count({
         where: {
           userId,

@@ -2,6 +2,7 @@ import { logger } from '@shared/utils/logger'
 import { prisma } from '@infrastructure/prisma/connection'
 import { cacheService } from './CacheService'
 import { pusherService } from './PusherService'
+import { sanitizePrompt } from '@shared/utils/inputSanitizer'
 // Use Mistral AI for all question generation (questionnaire page)
 const mistralApiManager = require('@shared/utils/mistralApiManager')
 
@@ -615,11 +616,21 @@ export class AIService {
   }): Promise<{ content: string; confidence?: number }> {
     try {
       const { message, systemPrompt, context } = params
+      const sanitizedMessage = sanitizePrompt(message);
+
+      // Cache key: combination of sanitized message + systemPrompt (first 200 chars)
+      const cacheKeyRaw = `${sanitizedMessage}|${(systemPrompt || '').slice(0, 200)}`;
+      const cacheKey = `ai:response:${Buffer.from(cacheKeyRaw).toString('base64').slice(0, 64)}`;
+      const cachedResponse = await cacheService.get<string>(cacheKey);
+      if (cachedResponse) {
+        logger.debug('[CACHE HIT] generateResponse', { keyPrefix: cacheKey.slice(0, 30) });
+        return { content: cachedResponse, confidence: 0.9 };
+      }
 
       // Use Mistral AI for AI response - IMPROVED for better quality
       let text = '';
       try {
-        text = await mistralApiManager.generateContent(message, {
+        text = await mistralApiManager.generateContent(sanitizedMessage, {
           systemPrompt: systemPrompt,
           maxTokens: 300, // Increased for better responses
           temperature: 0.8, // Slightly higher for more natural variation
@@ -637,6 +648,9 @@ export class AIService {
         // No Gemini fallback - throw error
         throw new Error(`Chat AI service unavailable: ${mistralError?.message}`);
       }
+
+      // Cache chat responses for 5 minutes — short enough to stay fresh
+      await cacheService.set(cacheKey, text, 300_000);
 
       return {
         content: text,
@@ -672,12 +686,27 @@ export class AIService {
    */
   static async generateContent(prompt: string): Promise<string> {
     try {
-      return await mistralApiManager.generateContent(prompt, {
+      const sanitized = sanitizePrompt(prompt);
+
+      // Check cache first — AI responses for identical prompts are expensive
+      const cacheKey = `ai:content:${Buffer.from(sanitized).toString('base64').slice(0, 64)}`;
+      const cached = await cacheService.get<string>(cacheKey);
+      if (cached) {
+        logger.debug('[CACHE HIT] generateContent', { keyPrefix: cacheKey.slice(0, 30) });
+        return cached;
+      }
+
+      const result = await mistralApiManager.generateContent(sanitized, {
         model: 'mistral-small-latest',
         maxTokens: 2000,
         temperature: 0.7,
         useKey2: true // Use KEY_2 for course page content generation
-      })
+      });
+
+      // Cache for 15 minutes (900_000 ms) — course content is stable
+      await cacheService.set(cacheKey, result, 900_000);
+
+      return result;
     } catch (error) {
       logger.error('Error generating AI content:', error)
       throw new Error('Failed to generate AI content')

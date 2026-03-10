@@ -321,7 +321,10 @@ export class CourseService {
         }
       }
 
-      // Get all courses first (we'll filter and deduplicate in code)
+      // Get courses with a reasonable fetch cap to prevent unbounded memory usage.
+      // Deduplication and in-memory pagination happen below, so we fetch a window
+      // larger than one page but capped to avoid OOM on large tables.
+      const fetchLimit = Math.min(limit * 20, 500);
       const allCourses = await prisma.course.findMany({
         where,
         include: {
@@ -360,7 +363,8 @@ export class CourseService {
             }
           }
         },
-        orderBy: { [sortBy]: sortOrder }
+        orderBy: { [sortBy]: sortOrder },
+        take: fetchLimit
       });
 
       // Process all courses (don't filter out - show all with access flags)

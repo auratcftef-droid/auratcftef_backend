@@ -1107,7 +1107,7 @@ router.post('/generate-questions-from-file', authenticate, upload.single('file')
         console.error('❌ PDF extraction failed with pdfExtractor, falling back to pdf-parse:', extractionError.message);
         // Fallback to pdf-parse if pdfExtractor fails
         try {
-          const pdfBuffer = fs.readFileSync(req.file.path);
+          const pdfBuffer = await fs.promises.readFile(req.file.path);
           const pdfData = await pdfParse(pdfBuffer);
           extractedText = pdfData.text;
           console.log(`✅ Fallback: Extracted ${extractedText.length} characters using pdf-parse (${pdfData.numpages} pages)`);
@@ -1118,7 +1118,7 @@ router.post('/generate-questions-from-file', authenticate, upload.single('file')
       }
     } else if (req.file.mimetype === 'text/plain') {
       console.log('📝 Reading text file...');
-      extractedText = fs.readFileSync(req.file.path, 'utf-8');
+      extractedText = await fs.promises.readFile(req.file.path, 'utf-8');
       console.log(`✅ Read ${extractedText.length} characters from text file`);
     } else if (req.file.mimetype.startsWith('audio/')) {
       // Handle audio files: upload to Cloudinary, then transcribe
@@ -1144,7 +1144,7 @@ router.post('/generate-questions-from-file', authenticate, upload.single('file')
 
         // Transcribe audio using SpeechService
         const { SpeechService } = await import('@domain/use-cases/SpeechService');
-        const audioBuffer = fs.readFileSync(req.file.path);
+        const audioBuffer = await fs.promises.readFile(req.file.path);
         const transcriptionResult = await SpeechService.speechToText(audioBuffer);
 
         extractedText = transcriptionResult.transcription;
@@ -1431,7 +1431,7 @@ router.post('/extract-sujets-from-pdf', authenticate, upload.single('file'), asy
         console.error('❌ PDF extraction failed with pdfExtractor, falling back to pdf-parse:', extractionError.message);
         // Fallback to pdf-parse if pdfExtractor fails
         try {
-          const pdfBuffer = fs.readFileSync(req.file.path);
+          const pdfBuffer = await fs.promises.readFile(req.file.path);
           const pdfData = await pdfParse(pdfBuffer);
           extractedText = pdfData.text;
           console.log(`✅ Fallback: Extracted ${extractedText.length} characters using pdf-parse (${pdfData.numpages} pages)`);

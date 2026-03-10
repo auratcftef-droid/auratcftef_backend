@@ -252,6 +252,93 @@ async function main() {
   console.log('📊 Created sample analytics events for recent activities')
   console.log(`📚 Created ${courses.length} courses`)
   console.log(`📝 Created ${tests.length} tests`)
+
+  // Seed Subscription Plans
+  console.log('💳 Seeding subscription plans...')
+  const plans = [
+    {
+      tier: 'FREE',
+      name: 'Gratuit',
+      nameEn: 'Free',
+      description: 'Découvrez la plateforme avec quelques simulations.',
+      descriptionEn: 'Discover the platform with a few simulations.',
+      price: 0,
+      billingCycle: 'monthly',
+      features: ['2 Simulations Vocales', '1 Test TCF/TEF', 'Accès aux cours gratuits'],
+      maxVoiceSims: 2,
+      maxImmSims: 0,
+      maxTcfTefSims: 1,
+      maxTests: 1,
+      maxLiveSessions: 0,
+      isActive: true,
+      sortOrder: 0
+    },
+    {
+      tier: 'ESSENTIAL',
+      name: 'Essentiel',
+      nameEn: 'Essential',
+      description: 'Idéal pour une préparation régulière.',
+      descriptionEn: 'Ideal for regular preparation.',
+      price: 9900,
+      billingCycle: 'monthly',
+      features: ['10 Simulations Vocales', '5 Simulations Immigration', '5 Tests TCF/TEF', 'Accès complet aux cours'],
+      maxVoiceSims: 10,
+      maxImmSims: 5,
+      maxTcfTefSims: 5,
+      maxTests: 5,
+      maxLiveSessions: 2,
+      isActive: true,
+      sortOrder: 1
+    },
+    {
+      tier: 'PREMIUM',
+      name: 'Premium',
+      nameEn: 'Premium',
+      description: 'Pour une préparation intensive.',
+      descriptionEn: 'For intensive preparation.',
+      price: 19900,
+      billingCycle: 'monthly',
+      features: ['30 Simulations Vocales', '15 Simulations Immigration', '15 Tests TCF/TEF', 'Sessions Live illimitées'],
+      maxVoiceSims: 30,
+      maxImmSims: 15,
+      maxTcfTefSims: 15,
+      maxTests: 15,
+      maxLiveSessions: 10,
+      isActive: true,
+      sortOrder: 2
+    },
+    {
+      tier: 'PRO',
+      name: 'Pro',
+      nameEn: 'Professional',
+      description: 'Tout illimité pour une réussite garantie.',
+      descriptionEn: 'Total unlimited for guaranteed success.',
+      price: 34900,
+      billingCycle: 'monthly',
+      features: ['Simulations illimitées', 'Tests illimités', 'Priorité support'],
+      maxVoiceSims: 999, // Use 999 for unlimited or null if schema allows
+      maxImmSims: 999,
+      maxTcfTefSims: 999,
+      maxTests: 999,
+      maxLiveSessions: 999,
+      isActive: true,
+      sortOrder: 3
+    }
+  ];
+
+  for (const planData of plans) {
+    await (prisma as any).subscriptionPlan.upsert({
+      where: {
+        tier_billingCycle: {
+          tier: planData.tier,
+          billingCycle: planData.billingCycle
+        }
+      },
+      update: planData,
+      create: planData
+    });
+  }
+  console.log('✅ Subscription plans seeded successfully!')
 }
 
 main()

@@ -1,11 +1,11 @@
 import { prisma } from '@infrastructure/prisma/connection';
-import { 
-  NotFoundError, 
-  ValidationError, 
+import {
+  NotFoundError,
+  ValidationError,
   ConflictError,
-  AuthorizationError 
+  AuthorizationError
 } from '@interfaces/http/middleware/errorHandler';
-import { 
+import {
   SubscriptionPlan,
   CreateSubscriptionRequest,
   PaginationParams
@@ -53,8 +53,33 @@ export class SubscriptionService {
         logger.debug('Using hardcoded plans', { error: dbError?.message });
       }
 
-      // Return hardcoded plans (FREE plan removed - not needed on subscription page)
-      const plans: SubscriptionPlan[] = [
+      // Return hardcoded plans matching user specifications
+      const plans: any[] = [
+        {
+          id: 'free',
+          name: 'Gratuit',
+          nameEn: 'Free',
+          description: 'Découverte (A1-A2)',
+          descriptionEn: 'Discovery (A1-A2)',
+          tier: SubscriptionTier.FREE,
+          price: 0,
+          currency: 'FCFA',
+          billingCycle: 'monthly',
+          features: [
+            'Cours A1-A2 uniquement',
+            '1 simulation vocale',
+            '1 simulation immigration',
+            '1 simulation TCF/TEF',
+            '1 test blanc',
+            '1 session live'
+          ],
+          maxVoiceSims: 1,
+          maxImmSims: 1,
+          maxTcfTefSims: 1,
+          maxTests: 1,
+          maxLiveSessions: 1,
+          maxCourses: null // Handled directly in course logic via requiredTier
+        },
         {
           id: 'essential',
           name: 'Essentiel',
@@ -66,36 +91,46 @@ export class SubscriptionService {
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
-            'Cours fondamentaux (A1–B1)',
-            '5 tests blancs par mois',
-            '2 sessions live par mois',
-            'Aperçu du fil social',
+            'Cours A1-B1',
+            '3 simulations vocales par mois',
+            '3 simulations immigration par mois',
+            '5 simulations TCF/TEF par mois',
+            '10 tests blancs par mois',
+            '1 session live par jour (30/mois)',
             'Support par email'
           ],
-          limitations: [
-            'Pas d\'accès aux cours B2-C2',
-            'Sessions live limitées à B1'
-          ]
+          maxVoiceSims: 3,
+          maxImmSims: 3,
+          maxTcfTefSims: 5,
+          maxTests: 10,
+          maxLiveSessions: 30, // Approx 1 per day for a month
+          maxCourses: null
         },
         {
           id: 'premium',
           name: 'Premium',
           nameEn: 'Premium',
           description: 'Tout inclus pour réussir (A1-C2)',
-          descriptionEn: 'All‑inclusive for success (A1-C2)',
+          descriptionEn: 'All-inclusive for success (A1-C2)',
           tier: SubscriptionTier.PREMIUM,
           price: 9500,
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
             'Cours complets (A1–C2)',
+            '15 simulations vocales par mois',
+            '15 simulations immigration par mois',
+            '30 simulations TCF/TEF par mois',
             'Tests blancs illimités',
             'Sessions live illimitées',
-            'Coach IA et feedback détaillé',
-            'Analyses avancées',
-            'Certificats de réussite',
             'Support prioritaire'
           ],
+          maxVoiceSims: 15,
+          maxImmSims: 15,
+          maxTcfTefSims: 30,
+          maxTests: 99999, // practically unlimited
+          maxLiveSessions: 99999,
+          maxCourses: null,
           isPopular: true
         },
         {
@@ -109,14 +144,20 @@ export class SubscriptionService {
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
-            'Parcours personnalisés',
-            'Sessions 1-on-1 avec managers',
-            'Correction prioritaire',
-            'Rapports détaillés',
-            'Accès anticipé aux nouveautés',
-            'Garantie de réussite',
-            'Support téléphonique'
-          ]
+            'Cours complets (A1–C2) + 1-on-1',
+            '23 simulations vocales par mois',
+            '25 simulations immigration par mois',
+            '60 simulations TCF/TEF par mois',
+            'Tests blancs illimités',
+            'Sessions live illimitées',
+            'Garantie de réussite'
+          ],
+          maxVoiceSims: 23,
+          maxImmSims: 25,
+          maxTcfTefSims: 60,
+          maxTests: 99999,
+          maxLiveSessions: 99999,
+          maxCourses: null
         }
       ];
 
@@ -125,6 +166,51 @@ export class SubscriptionService {
       logger.error('Failed to get subscription plans', { error });
       throw error;
     }
+  }
+
+  /**
+   * Start 1-day free trial on ESSENTIAL plan
+   */
+  static async startFreeTrial(userId: string): Promise<any> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { usedFreeTrial: true, subscriptionTier: true }
+    });
+
+    if (!user) throw new NotFoundError('User not found');
+    if (user.usedFreeTrial) throw new ConflictError('Trial already used');
+    if (user.subscriptionTier !== 'FREE') throw new ConflictError('Cannot start trial when already subscribed');
+
+    // Make an active ESSENTIAL subscription for 1 day
+    const startDate = new Date();
+    const endDate = new Date();
+    endDate.setDate(endDate.getDate() + 1);
+
+    const subscription = await prisma.subscription.create({
+      data: {
+        userId,
+        tier: SubscriptionTier.ESSENTIAL,
+        status: SubscriptionStatus.ACTIVE,
+        startDate,
+        endDate,
+        billingCycle: 'monthly',
+        isFreeTrial: true,
+        paymentMethod: 'trial'
+      }
+    });
+
+    // Update user: Set tier to ESSENTIAL, mark trial used
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        subscriptionTier: SubscriptionTier.ESSENTIAL,
+        usedFreeTrial: true
+      }
+    });
+
+    logger.info(`User ${userId} started a 1-day free trial of ESSENTIAL plan`);
+
+    return subscription;
   }
 
   /**
@@ -170,7 +256,7 @@ export class SubscriptionService {
       // Calculate dates
       const startDate = new Date();
       const endDate = new Date();
-      
+
       switch (billingCycle) {
         case 'monthly':
           endDate.setMonth(endDate.getMonth() + 1);
@@ -221,10 +307,10 @@ export class SubscriptionService {
         });
       }
 
-      logger.info('Subscription created successfully', { 
-        subscriptionId: subscription.id, 
-        userId, 
-        tier 
+      logger.info('Subscription created successfully', {
+        subscriptionId: subscription.id,
+        userId,
+        tier
       });
 
       return subscription;
@@ -429,10 +515,10 @@ export class SubscriptionService {
         billingCycle
       });
 
-      logger.info('Subscription changed successfully', { 
-        userId, 
-        oldTier: currentSubscription?.tier, 
-        newTier 
+      logger.info('Subscription changed successfully', {
+        userId,
+        oldTier: currentSubscription?.tier,
+        newTier
       });
 
       return newSubscription;
@@ -544,9 +630,9 @@ export class SubscriptionService {
           data: { subscriptionTier: SubscriptionTier.FREE }
         });
 
-        logger.info('Subscription expired and user downgraded', { 
+        logger.info('Subscription expired and user downgraded', {
           subscriptionId: subscription.id,
-          userId: subscription.userId 
+          userId: subscription.userId
         });
       }
 

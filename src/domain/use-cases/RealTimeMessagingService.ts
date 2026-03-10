@@ -466,6 +466,10 @@ export class RealTimeMessagingService {
       }
     });
 
+    // Release all event listeners on this socket to prevent memory leaks
+    // critical at scale (80K users) — each unreleased listener is a memory leak
+    socket.removeAllListeners();
+
     logger.info('User disconnected from messaging', {
       userId,
       socketId,

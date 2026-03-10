@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import { prisma } from '@config/database';
 import { authenticate } from '@interfaces/http/middleware/auth';
+import { requireQuota } from '../middleware/requirePlan';
 import { LevelAssessmentService } from '@domain/use-cases/LevelAssessmentService';
 import { AITeacherFeedbackService } from '@domain/use-cases/AiTeacherFeedbackService';
 import { logger } from '@shared/utils/logger';

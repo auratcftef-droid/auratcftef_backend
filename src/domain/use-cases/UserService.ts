@@ -1,17 +1,17 @@
 import { prisma } from '@infrastructure/prisma/connection';
 import { PasswordService } from '@shared/utils/password';
-import { 
-  NotFoundError, 
-  ValidationError, 
+import {
+  NotFoundError,
+  ValidationError,
   ConflictError,
-  AuthorizationError 
+  AuthorizationError
 } from '@interfaces/http/middleware/errorHandler';
-import { 
-  UserProfile, 
+import {
+  UserProfile,
   UpdateUserProfileRequest,
   PaginationParams,
   FilterParams,
-  ApiResponse 
+  ApiResponse
 } from '@shared/types';
 import { UserRole, UserStatus, SubscriptionTier } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
@@ -180,7 +180,7 @@ export class UserService {
    * Update user profile
    */
   static async updateUserProfile(
-    userId: string, 
+    userId: string,
     updateData: UpdateUserProfileRequest
   ): Promise<UserProfile> {
     try {
@@ -231,8 +231,8 @@ export class UserService {
    * Change user password
    */
   static async changePassword(
-    userId: string, 
-    currentPassword: string, 
+    userId: string,
+    currentPassword: string,
     newPassword: string
   ): Promise<void> {
     try {
@@ -247,7 +247,7 @@ export class UserService {
 
       // Verify current password
       const isCurrentPasswordValid = await PasswordService.verifyPassword(
-        currentPassword, 
+        currentPassword,
         user.passwordHash
       );
 
@@ -373,11 +373,11 @@ export class UserService {
 
       const totalPages = Math.ceil(total / limit);
 
-      logger.info('Users retrieved successfully', { 
-        total, 
-        page, 
-        limit, 
-        requestingUserRole 
+      logger.info('Users retrieved successfully', {
+        total,
+        page,
+        limit,
+        requestingUserRole
       });
 
       return {
@@ -399,8 +399,8 @@ export class UserService {
    * Update user role (Admin only)
    */
   static async updateUserRole(
-    userId: string, 
-    newRole: UserRole, 
+    userId: string,
+    newRole: UserRole,
     requestingUserRole: UserRole
   ): Promise<UserProfile> {
     try {
@@ -440,10 +440,10 @@ export class UserService {
       // Remove password hash from response
       const { passwordHash, ...userProfile } = updatedUser;
 
-      logger.info('User role updated successfully', { 
-        userId, 
-        oldRole: existingUser.role, 
-        newRole 
+      logger.info('User role updated successfully', {
+        userId,
+        oldRole: existingUser.role,
+        newRole
       });
 
       return {
@@ -460,8 +460,8 @@ export class UserService {
    * Update user status (Admin/Senior Manager only)
    */
   static async updateUserStatus(
-    userId: string, 
-    newStatus: UserStatus, 
+    userId: string,
+    newStatus: UserStatus,
     requestingUserRole: UserRole
   ): Promise<UserProfile> {
     try {
@@ -508,10 +508,10 @@ export class UserService {
       // Remove password hash from response
       const { passwordHash, ...userProfile } = updatedUser;
 
-      logger.info('User status updated successfully', { 
-        userId, 
-        oldStatus: existingUser.status, 
-        newStatus 
+      logger.info('User status updated successfully', {
+        userId,
+        oldStatus: existingUser.status,
+        newStatus
       });
 
       return {
@@ -560,72 +560,43 @@ export class UserService {
    */
   private static async calculateUserStats(userId: string) {
     try {
-      // Calculate courses completed
-      let coursesCompleted = 0;
-      try {
-        coursesCompleted = await prisma.courseEnrollment.count({
-          where: {
-            userId,
-            completedAt: { not: null }
-          }
-        });
-      } catch (error: any) {
-        logger.warn('Failed to count course enrollments', { userId, error: error.message });
-      }
+      const [
+        coursesCompleted,
+        testsCompleted,
+        timeSpentResult,
+        scoreResult
+      ] = await Promise.all([
+        // 1. Courses completed
+        prisma.courseEnrollment.count({
+          where: { userId, completedAt: { not: null } }
+        }).catch(() => 0),
 
-      // Calculate tests completed
-      let testsCompleted = 0;
-      try {
-        testsCompleted = await prisma.testAttempt.count({
-          where: {
-            userId,
-            status: 'COMPLETED'
-          }
-        });
-      } catch (error: any) {
-        logger.warn('Failed to count test attempts', { userId, error: error.message });
-      }
+        // 2. Tests completed
+        prisma.testAttempt.count({
+          where: { userId, status: 'COMPLETED' }
+        }).catch(() => 0),
 
-      // Total time spent (in seconds) - handle missing userProgress table
-      let totalTimeSpent = 0;
-      try {
-        // Check if userProgress table exists by trying to query it
-        const timeSpentResult = await prisma.userProgress.aggregate({
+        // 3. Total time spent
+        prisma.userProgress.aggregate({
           where: { userId },
           _sum: { timeSpent: true }
-        }).catch(() => null);
-        totalTimeSpent = timeSpentResult?._sum?.timeSpent || 0;
-      } catch (error: any) {
-        // Table might not exist, use default value
-        logger.warn('userProgress table not available, using default', { userId });
-        totalTimeSpent = 0;
-      }
+        }).catch(() => null),
 
-        // Average test score
-      let averageScore = 0;
-      try {
-        const scoreResult = await prisma.testAttempt.aggregate({
-          where: {
-            userId,
-            status: 'COMPLETED',
-            score: { not: null }
-          },
+        // 4. Average test score
+        prisma.testAttempt.aggregate({
+          where: { userId, status: 'COMPLETED', score: { not: null } },
           _avg: { score: true }
-        });
-        averageScore = scoreResult._avg.score || 0;
-      } catch (error: any) {
-        logger.warn('Failed to calculate average score', { userId, error: error.message });
-      }
+        }).catch(() => null)
+      ]);
 
       return {
         coursesCompleted,
         testsCompleted,
-        totalTimeSpent,
-        averageScore
+        totalTimeSpent: timeSpentResult?._sum?.timeSpent || 0,
+        averageScore: scoreResult?._avg?.score || 0
       };
     } catch (error: any) {
       logger.error('Failed to calculate user stats', { userId, error: error.message });
-      // Return default values on any error
       return {
         coursesCompleted: 0,
         testsCompleted: 0,

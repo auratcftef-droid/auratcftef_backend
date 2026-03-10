@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
 import { SubscriptionService } from '@domain/use-cases/SubscriptionService';
+import { UsageTracker } from '@domain/use-cases/subscriptions/UsageTracker';
 import { asyncHandler } from '@interfaces/http/middleware/errorHandler';
 import { ApiResponse, CreateSubscriptionRequest, PaginationParams } from '@shared/types';
-import { SubscriptionTier, PaymentStatus } from '@prisma/client';
+import { SubscriptionTier, PaymentStatus, SubscriptionStatus } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
 
 export class SubscriptionController {
@@ -60,6 +61,31 @@ export class SubscriptionController {
     };
 
     logger.info('Subscription created', { subscriptionId: subscription.id, userId });
+
+    res.status(201).json(response);
+  });
+
+  /**
+   * Start free trial
+   */
+  static startFreeTrial = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user?.userId || req.user?.id;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+      return;
+    }
+
+    const subscription = await SubscriptionService.startFreeTrial(userId);
+
+    const response: ApiResponse = {
+      success: true,
+      data: { subscription },
+      message: 'Free trial started successfully'
+    };
 
     res.status(201).json(response);
   });
@@ -285,6 +311,36 @@ export class SubscriptionController {
     };
 
     res.status(200).json(response);
+  });
+
+  /**
+   * Get quota usage summary
+   */
+  static getUsageSummary = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user?.userId || req.user?.id;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+      return;
+    }
+
+    try {
+      const summary = await UsageTracker.getUsageSummary(userId);
+      res.status(200).json({
+        success: true,
+        data: summary,
+        message: 'Usage summary retrieved successfully'
+      });
+    } catch (error: any) {
+      logger.error('Error getting usage summary:', error);
+      res.status(500).json({
+        success: false,
+        error: { message: 'Failed to retrieve usage summary' }
+      });
+    }
   });
 
   /**

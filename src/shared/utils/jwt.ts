@@ -11,6 +11,8 @@ export interface TokenPayload {
   subscriptionTier: SubscriptionTier;
 }
 
+import { randomUUID } from 'crypto';
+
 export class JWTService {
   /**
    * Generate access token
@@ -19,7 +21,8 @@ export class JWTService {
     try {
       return jwt.sign(
         {
-          id: payload.userId, // Add id for compatibility
+          jti: randomUUID(),       // Unique token ID — used for blacklisting on logout
+          id: payload.userId,      // Add id for compatibility
           userId: payload.userId,
           email: payload.email,
           role: payload.role,
@@ -28,7 +31,7 @@ export class JWTService {
         },
         config.jwtSecret,
         {
-          expiresIn: '24h',
+          expiresIn: config.jwtExpiresIn as any, // Read from JWT_EXPIRES_IN env var (default '7d')
           issuer: 'tcf-tef-api',
           audience: 'tcf-tef-app'
         }
@@ -52,7 +55,7 @@ export class JWTService {
         },
         config.jwtRefreshSecret,
         {
-          expiresIn: '7d',
+          expiresIn: config.jwtRefreshExpiresIn as any, // Read from JWT_REFRESH_EXPIRES_IN env var (default '30d')
           issuer: 'tcf-tef-api',
           audience: 'tcf-tef-app'
         }
@@ -78,11 +81,6 @@ export class JWTService {
    */
   static verifyAccessToken(token: string): JWTPayload {
     try {
-      console.log('🔍 JWT DEBUG: Verifying token');
-      console.log('🔍 JWT DEBUG: Token length:', token.length);
-      console.log('🔍 JWT DEBUG: JWT Secret length:', config.jwtSecret.length);
-      console.log('🔍 JWT DEBUG: JWT Secret preview:', config.jwtSecret.substring(0, 10) + '...');
-
       const decoded = jwt.verify(token, config.jwtSecret, {
         issuer: 'tcf-tef-api',
         audience: 'tcf-tef-app'
@@ -92,11 +90,8 @@ export class JWTService {
         throw new Error('Invalid token type');
       }
 
-      console.log('✅ JWT DEBUG: Token verified successfully');
-      console.log('🔍 JWT DEBUG: User ID:', decoded.userId);
-
       return {
-        id: decoded.id || decoded.userId, // Add id for compatibility
+        id: decoded.id || decoded.userId,
         userId: decoded.userId,
         email: decoded.email,
         role: decoded.role,

@@ -40,6 +40,13 @@ router.get('/plans', SubscriptionController.getSubscriptionPlans);
 router.post('/', authenticate, validate(createSubscriptionSchema), SubscriptionController.createSubscription);
 
 /**
+ * @route   POST /api/subscriptions/free-trial
+ * @desc    Start 1-day free trial on ESSENTIAL plan
+ * @access  Private
+ */
+router.post('/free-trial', authenticate, SubscriptionController.startFreeTrial);
+
+/**
  * @route   GET /api/subscriptions
  * @desc    Get user's subscriptions
  * @access  Private
@@ -52,6 +59,13 @@ router.get('/', authenticate, SubscriptionController.getUserSubscriptions);
  * @access  Private
  */
 router.get('/active', authenticate, SubscriptionController.getActiveSubscription);
+
+/**
+ * @route   GET /api/subscriptions/usage
+ * @desc    Get user's usage summary for the current month
+ * @access  Private
+ */
+router.get('/usage', authenticate, SubscriptionController.getUsageSummary);
 
 /**
  * @route   GET /api/subscriptions/history

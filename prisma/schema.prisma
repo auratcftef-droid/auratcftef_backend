@@ -5,7 +5,7 @@ generator client {
 datasource db {
   provider     = "postgresql"
   url          = env("DATABASE_URL")
-  directUrl    = env("DATABASE_URL")
+  directUrl    = env("DIRECT_URL")
   relationMode = "prisma"
 }
 
@@ -58,6 +58,16 @@ model User {
   humanReviews                 AIFeedback[]             @relation("HumanReviewer")
   chatSessions                 ChatSession[]            @relation("UserChatSessions")
   invitedToLiveSessions        LiveSession[]            @relation("InvitedToLiveSession")
+  
+  // Subscription Usage & Tracking
+  usedFreeTrial                Boolean                  @default(false)
+  monthlyVoiceSims             Int                      @default(0)
+  monthlyImmSims               Int                      @default(0)
+  monthlyTcfTefSims            Int                      @default(0)
+  monthlyTests                 Int                      @default(0)
+  monthlyLiveSessions          Int                      @default(0)
+  monthlyResetDate             DateTime?
+
   dailyGoals                   UserDailyGoal[]          @relation("UserDailyGoals")
   marketplaceRequestsAsStudent MarketplaceRequest[]     @relation("StudentRequests")
   marketplaceRequestsAsTutor   MarketplaceRequest[]     @relation("TutorRequests")
@@ -101,13 +111,23 @@ model Message {
 }
 
 model RefreshToken {
-  id        String   @id @default(cuid())
-  token     String   @unique
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String    @id @default(cuid())
+  token             String    @unique
+  userId            String
+  expiresAt         DateTime
+  createdAt         DateTime  @default(now())
+  // Device session tracking (anti-sharing enforcement)
+  deviceId          String?   // Unique fingerprint per device/browser
+  userAgent         String?   // Browser/app user-agent string
+  deviceType        String?   // 'MOBILE' | 'DESKTOP' | 'TABLET' | 'OTHER'
+  // Activity tracking
+  lastUsedAt        DateTime? // Updated on every token refresh — used for 30-min inactivity check
+  lastActivityRoute String?   // Last page/route visited — stored on logout for resume-session UX
 
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])            // Fast device count queries per user
+  @@index([userId, deviceId])  // Fast lookup for "does this device already have a session?"
   @@map("refresh_tokens")
 }
 
@@ -139,6 +159,7 @@ model Subscription {
   startDate            DateTime
   endDate              DateTime?
   autoRenew            Boolean            @default(true)
+  isFreeTrial          Boolean            @default(false)
   paymentMethod        String?
   billingCycle         String             @default("monthly")
   stripeSubscriptionId String?            @unique
@@ -171,7 +192,10 @@ model SubscriptionPlan {
   updatedAt       DateTime         @updatedAt
   maxCourses      Int?
   maxLiveSessions Int?
-  maxSimulations  Int?
+  maxSimulations  Int? // Kept for backwards compatibility
+  maxVoiceSims    Int? // New specific counters
+  maxImmSims      Int?
+  maxTcfTefSims   Int?
   maxTests        Int?
   stripePriceId   String?
 
@@ -211,6 +235,8 @@ model Course {
 
   @@index([createdAt])
   @@index([isPublished, createdAt])
+  @@index([category, level])
+  @@index([requiredTier])
   @@map("courses")
 }
 
@@ -250,44 +276,47 @@ model CourseEnrollment {
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, courseId])
+  @@index([userId, status])
   @@map("course_enrollments")
 }
 
 model Test {
-  id              String           @id @default(cuid())
-  title           String
-  titleEn         String?
-  description     String
-  descriptionEn   String?
-  type            TestType
-  level           CourseLevel
-  category        CourseCategory
-  requiredTier    SubscriptionTier @default(FREE)
-  duration        Int
-  questionCount   Int
-  difficulty      Int              @default(1)
-  passingScore    Int              @default(60)
-  maxAttempts     Int?
-  tags            String[]
-  isPublished     Boolean          @default(false)
-  status          TestStatus       @default(DRAFT)
-  aiPowered       Boolean          @default(false)
-  hasAIFeedback   Boolean          @default(false)
-  isOfficial      Boolean          @default(false)
-  image           String?
-  averageScore    Float            @default(0)
-  completionCount Int              @default(0)
-  createdById     String
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id                     String           @id @default(cuid())
+  title                  String
+  titleEn                String?
+  description            String
+  descriptionEn          String?
+  type                   TestType
+  level                  CourseLevel
+  category               CourseCategory
+  requiredTier           SubscriptionTier @default(FREE)
+  duration               Int
+  questionCount          Int
+  difficulty             Int              @default(1)
+  passingScore           Int              @default(60)
+  maxAttempts            Int?
+  tags                   String[]
+  isPublished            Boolean          @default(false)
+  status                 TestStatus       @default(DRAFT)
+  aiPowered              Boolean          @default(false)
+  hasAIFeedback          Boolean          @default(false)
+  isOfficial             Boolean          @default(false)
+  image                  String?
+  averageScore           Float            @default(0)
+  completionCount        Int              @default(0)
+  createdById            String
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
   availableLevels        String[]         @default([])
   availableSubscriptions Json?
-  attempts        TestAttempt[]
-  questions       TestQuestion[]
-  createdBy       User             @relation("TestCreator", fields: [createdById], references: [id])
+  attempts               TestAttempt[]
+  questions              TestQuestion[]
+  createdBy              User             @relation("TestCreator", fields: [createdById], references: [id])
 
   @@index([isPublished, createdAt])
   @@index([status, createdAt])
+  @@index([category, level])
+  @@index([requiredTier])
   @@map("tests")
 }
 
@@ -332,6 +361,9 @@ model TestAttempt {
   user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   questions   TestQuestionAnswer[]
 
+  @@index([userId, testId])
+  @@index([userId, status])
+  @@index([testId, status])
   @@map("test_attempts")
 }
 
@@ -548,6 +580,8 @@ model Payment {
   updatedAt             DateTime      @updatedAt
   user                  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, status])
+  @@index([status, createdAt])
   @@map("payments")
 }
 
@@ -716,6 +750,7 @@ model ImmigrationSimulation {
   userId                  String
   country                 String
   immigrationType         String
+  immigrationSubType      String?             // e.g., campus_france, caq_quebec, vls_belgique
   level                   String
   personalInfo            String
   questions               String
@@ -728,10 +763,18 @@ model ImmigrationSimulation {
   startedAt               DateTime?
   completedAt             DateTime?
   status                  String
+  // VAPI alignment fields — match VoiceSimulation model pattern
+  vapiSessionId           String?             // Real VAPI call ID (UUID from VAPI SDK)
+  voicePreference         String?             // Agent voice ID selected by student
+  scheduledDate           DateTime?           // When the simulation is booked for
+  agentDifficulty         String?             @default("standard") // lenient | standard | strict
   aiEvaluationCompletedAt DateTime?
   aiEvaluationStartedAt   DateTime?
   aiEvaluationStatus      AIEvaluationStatus? @default(PENDING)
 
+  @@index([userId, status])
+  @@index([userId, createdAt])
+  @@index([vapiSessionId])
   @@map("immigration_simulations")
 }
 

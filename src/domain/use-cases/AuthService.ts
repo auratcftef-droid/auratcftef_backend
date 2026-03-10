@@ -6,6 +6,9 @@ import * as admin from 'firebase-admin';
 import path from 'path';
 import { EmailService } from '@domain/use-cases/EmailService';
 import TwilioService from '@domain/use-cases/TwilioService';
+import { cacheService } from '@domain/use-cases/CacheService';
+import { SessionService, DeviceInfo } from '@domain/use-cases/SessionService';
+import { getAuthError, detectLang } from '@shared/utils/authErrors';
 
 // Initialize Firebase Admin SDK
 if (!admin.apps.length) {
@@ -76,7 +79,7 @@ export class AuthService {
   /**
    * Register a new user
    */
-  static async register(data: RegisterRequest): Promise<{ user: UserProfile; tokens: AuthTokens }> {
+  static async register(data: RegisterRequest): Promise<{ message: string; userId?: string; email?: string }> {
     try {
       // Check if user already exists
       const existingUser = await prisma.user.findUnique({
@@ -84,8 +87,13 @@ export class AuthService {
       });
 
       if (existingUser) {
-        logger.warn('Registration attempt with existing email', { email: data.email });
-        throw new ConflictError(`User with email ${data.email} already exists`);
+        logger.warn('Registration attempt with existing email (handled silently)', { email: data.email });
+        // Prevents enumeration: send an "Account exists" email instead of error
+        await EmailService.sendAccountExistsEmail(existingUser.email, existingUser.firstName);
+
+        return {
+          message: 'If the email is valid, a confirmation link has been sent.'
+        };
       }
 
       // Validate password strength
@@ -94,13 +102,13 @@ export class AuthService {
         throw new ValidationError(`Password validation failed: ${passwordValidation.errors.join(', ')}`);
       }
 
-      // Determine user role for optimized password hashing
-      const userRole = data.role ? UserRole[data.role as keyof typeof UserRole] : UserRole.STUDENT;
+      // Determine user role (defaulting to STUDENT for public registrations)
+      const userRole = UserRole.STUDENT;
 
       // Hash password with role-based optimization
       const passwordHash = await PasswordService.hashPassword(data.password, userRole);
 
-      // Create user
+      // Create user with PENDING status (requires email verification)
       const user = await prisma.user.create({
         data: {
           email: data.email.toLowerCase(),
@@ -110,73 +118,23 @@ export class AuthService {
           phone: data.phone,
           country: data.country,
           role: userRole,
-          status: UserStatus.ACTIVE,
+          status: UserStatus.PENDING,
           subscriptionTier: SubscriptionTier.FREE
-        },
-        select: {
-          id: true,
-          email: true,
-          firstName: true,
-          lastName: true,
-          role: true,
-          status: true,
-          subscriptionTier: true,
-          profileImage: true,
-          phone: true,
-          dateOfBirth: true,
-          country: true,
-          city: true,
-          bio: true,
-          preferences: true,
-          lastLoginAt: true,
-          lastActivityAt: true,
-          emailVerifiedAt: true,
-          socialAuthProvider: true,
-          socialAuthId: true,
-          profilePicture: true,
-          currentLevel: true,
-          createdAt: true,
-          updatedAt: true
         }
       });
 
-      // Generate tokens
-      const tokenPayload: TokenPayload = {
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        subscriptionTier: user.subscriptionTier
-      };
+      // TODO: Logic to generate verification token and send verification email
+      // For now, we simulate the "success" message for both paths.
+      // We also do NOT generate or return JWT tokens here to prevent auto-login.
 
-      const tokens = JWTService.generateTokens(tokenPayload);
-
-      // Store refresh token
-      await prisma.refreshToken.create({
-        data: {
-          token: tokens.refreshToken,
-          userId: user.id,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
-        }
-      });
-
-      logger.info('User registered successfully', { userId: user.id, email: user.email });
+      logger.info('User registered successfully (Verification required)', { userId: user.id, email: user.email });
 
       return {
-        user: {
-          ...user,
-          dateOfBirth: user.dateOfBirth || null,
-          lastActivityAt: user.lastActivityAt || null,
-          socialAuthProvider: user.socialAuthProvider || null,
-          socialAuthId: user.socialAuthId || null,
-          profilePicture: user.profilePicture || null,
-          currentLevel: (user as any).currentLevel || 'A1',
-          totalXP: (user as any).totalXP || 0,
-          weeklyXP: (user as any).weeklyXP || 0,
-          monthlyXP: (user as any).monthlyXP || 0
-        },
-        tokens
+        message: 'If the email is valid, a confirmation link has been sent.',
+        userId: user.id,
+        email: user.email
       };
-    } catch (error) {
+    } catch (error: any) {
       logger.error('Registration failed', error);
       throw error;
     }
@@ -262,7 +220,7 @@ export class AuthService {
 
       return {
         user: {
-          ...user,
+          ...(user as any),
           dateOfBirth: user.dateOfBirth || null,
           lastActivityAt: user.lastActivityAt || null,
           socialAuthProvider: user.socialAuthProvider || null,
@@ -284,13 +242,15 @@ export class AuthService {
   /**
    * Login user with performance monitoring
    */
-  static async login(data: LoginRequest): Promise<{ user: UserProfile; tokens: AuthTokens }> {
+  static async login(
+    data: LoginRequest & { deviceId?: string; userAgent?: string; lang?: 'fr' | 'en' }
+  ): Promise<{ user: UserProfile; tokens: AuthTokens }> {
     const startTime = Date.now();
+    const lang = data.lang ?? 'fr';
     try {
       logger.info('Login attempt started', { email: data.email });
 
       // Find user by email
-      const dbQueryStart = Date.now();
       const user = await prisma.user.findUnique({
         where: { email: data.email.toLowerCase() },
         include: {
@@ -301,38 +261,34 @@ export class AuthService {
           }
         }
       });
-      const dbQueryTime = Date.now() - dbQueryStart;
-      logger.info('Database query completed', { email: data.email, queryTime: `${dbQueryTime}ms` });
 
       if (!user) {
         logger.warn('Login attempt with non-existent email', { email: data.email });
-        throw new AuthenticationError('Invalid email or password');
+        throw new AuthenticationError(getAuthError('INVALID_CREDENTIALS', lang));
       }
 
-      // Check user status
+      // Social-auth users: redirect them to Google login
+      if (!user.passwordHash) {
+        throw new AuthenticationError(getAuthError('SOCIAL_ACCOUNT_NO_PASSWORD', lang));
+      }
+
       if (user.status === UserStatus.SUSPENDED) {
-        logger.warn('Login attempt with suspended account', { userId: user.id, email: user.email });
-        throw new AuthenticationError('Account is suspended. Please contact support.');
+        logger.warn('Login attempt with suspended account', { userId: user.id });
+        throw new AuthenticationError(getAuthError('ACCOUNT_SUSPENDED', lang));
       }
-
       if (user.status === UserStatus.INACTIVE) {
-        logger.warn('Login attempt with inactive account', { userId: user.id, email: user.email });
-        throw new AuthenticationError('Account is inactive. Please contact support.');
+        logger.warn('Login attempt with inactive account', { userId: user.id });
+        throw new AuthenticationError(getAuthError('ACCOUNT_INACTIVE', lang));
       }
 
-      // Verify password with performance monitoring
-      const passwordVerifyStart = Date.now();
       const isPasswordValid = await PasswordService.verifyPassword(data.password, user.passwordHash);
-      const passwordVerifyTime = Date.now() - passwordVerifyStart;
-      logger.info('Password verification completed', {
-        email: data.email,
-        role: user.role,
-        verifyTime: `${passwordVerifyTime}ms`
-      });
       if (!isPasswordValid) {
-        logger.warn('Login attempt with invalid password', { userId: user.id, email: user.email });
-        throw new AuthenticationError('Invalid email or password');
+        logger.warn('Login attempt with invalid password', { userId: user.id });
+        throw new AuthenticationError(getAuthError('INVALID_CREDENTIALS', lang));
       }
+
+      // ── Device limit enforcement (anti-sharing) ─────────────────────────────
+      await SessionService.enforceDeviceLimit(user.id, user.subscriptionTier, data.deviceId);
 
       // Update last login
       await prisma.user.update({
@@ -347,107 +303,126 @@ export class AuthService {
         role: user.role,
         subscriptionTier: user.subscriptionTier
       };
-
       const tokens = JWTService.generateTokens(tokenPayload);
 
-      // Store refresh token
+      // Detect device type and store session with device fingerprint
+      const deviceType = SessionService.detectDeviceType(data.userAgent);
       await prisma.refreshToken.create({
         data: {
           token: tokens.refreshToken,
           userId: user.id,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          deviceId: data.deviceId ?? null,
+          userAgent: data.userAgent ?? null,
+          deviceType,
+          lastUsedAt: new Date()
         }
       });
 
-      // Remove password hash from response
       const { passwordHash, ...userProfile } = user;
-
       const totalTime = Date.now() - startTime;
       logger.info('User logged in successfully', {
         userId: user.id,
         email: user.email,
         role: user.role,
+        deviceType,
         totalLoginTime: `${totalTime}ms`
       });
 
       return { user: userProfile, tokens };
-    } catch (error) {
+    } catch (error: any) {
       const totalTime = Date.now() - startTime;
-      logger.error('Login failed', {
-        email: data.email,
-        totalTime: `${totalTime}ms`,
-        error: error.message
-      });
+      logger.error('Login failed', { email: data.email, totalTime: `${totalTime}ms`, error: error.message });
       throw error;
     }
   }
 
   /**
    * Refresh access token
+   * Caches active session data in Redis to handle 80K+ concurrent users
    */
   static async refreshToken(data: RefreshTokenRequest): Promise<AuthTokens> {
     try {
-      // Verify refresh token
-      JWTService.verifyRefreshToken(data.refreshToken);
+      // 1. First, verify the provided refresh token signature
+      const decoded = JWTService.verifyRefreshToken(data.refreshToken) as any;
 
-      // Find refresh token in database
-      const storedToken = await prisma.refreshToken.findUnique({
+      // 2. Hash token for cache key
+      const crypto = await import('crypto');
+      const tokenHash = crypto.createHash('sha256').update(data.refreshToken).digest('hex');
+
+      // 3. Fast Path: Check Redis for a cached valid session
+      const cached = await SessionService.getCachedSession(tokenHash);
+      if (cached) {
+        // We know exactly who this is and that their DB token is valid
+        const tokens = JWTService.generateTokens({
+          userId: cached.userId,
+          email: decoded.email, // from token payload
+          role: cached.role as any,
+          subscriptionTier: cached.subscriptionTier as any
+        });
+        return tokens;
+      }
+
+      // 4. Slow Path: Hits the database (Redis MISS or expired)
+      const tokenRecord = await prisma.refreshToken.findUnique({
         where: { token: data.refreshToken },
         include: { user: true }
       });
 
-      if (!storedToken) {
+      if (!tokenRecord) {
+        logger.warn('Refresh token not found in database', { userId: decoded.userId });
         throw new AuthenticationError('Invalid refresh token');
       }
 
-      // Check if token is expired
-      if (storedToken.expiresAt < new Date()) {
-        // Clean up expired token
-        await prisma.refreshToken.delete({
-          where: { id: storedToken.id }
-        });
+      if (tokenRecord.expiresAt < new Date()) {
+        logger.warn('Refresh token expired', { userId: decoded.userId });
+        await prisma.refreshToken.delete({ where: { id: tokenRecord.id } });
         throw new AuthenticationError('Refresh token expired');
       }
 
-      // Check if user still exists and is active
-      if (!storedToken.user || storedToken.user.status !== UserStatus.ACTIVE) {
-        throw new AuthenticationError('User account is not active');
+      const user = tokenRecord.user;
+
+      if (user.status === UserStatus.SUSPENDED || user.status === UserStatus.INACTIVE) {
+        logger.warn('Token refresh attempted with inactive account', { userId: user.id });
+        await prisma.refreshToken.delete({ where: { id: tokenRecord.id } });
+        throw new AuthenticationError('Account is suspended or inactive');
       }
 
-      // Generate new tokens
-      const tokenPayload: TokenPayload = {
-        userId: storedToken.user.id,
-        email: storedToken.user.email,
-        role: storedToken.user.role,
-        subscriptionTier: storedToken.user.subscriptionTier
-      };
+      // 5. Success. Cache the session in Redis for subsequent requests (5 mins TTL)
+      await SessionService.cacheSession(tokenHash, {
+        userId: user.id,
+        role: user.role,
+        subscriptionTier: user.subscriptionTier
+      }, 5 * 60 * 1000);
 
-      const tokens = JWTService.generateTokens(tokenPayload);
+      // Update the lastUsedAt timestamp in DB (async, do not await to avoid blocking)
+      prisma.refreshToken.update({
+        where: { id: tokenRecord.id },
+        data: { lastUsedAt: new Date() } as any
+      }).catch(() => { });
 
-      // Update refresh token in database
-      await prisma.refreshToken.update({
-        where: { id: storedToken.id },
-        data: {
-          token: tokens.refreshToken,
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) // 30 days
-        }
+      const tokens = JWTService.generateTokens({
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        subscriptionTier: user.subscriptionTier
       });
 
-      logger.info('Token refreshed successfully', { userId: storedToken.user.id });
+      logger.info('Token refreshed successfully', { userId: user.id });
 
       return tokens;
-    } catch (error) {
-      logger.error('Token refresh failed', error);
-      throw error;
+    } catch (error: any) {
+      logger.error('Token refresh failed', { error: error.message });
+      throw new AuthenticationError('Invalid refresh token');
     }
   }
 
   /**
-   * Logout user (invalidate refresh token)
+   * Logout user (invalidate refresh token + blacklist access token)
    */
-  static async logout(refreshToken: string): Promise<void> {
+  static async logout(refreshToken: string, accessToken?: string): Promise<void> {
     try {
-      // Find and delete refresh token
+      // Delete the refresh token from DB
       const deletedToken = await prisma.refreshToken.deleteMany({
         where: { token: refreshToken }
       });
@@ -456,6 +431,28 @@ export class AuthService {
         logger.warn('Attempted to logout with invalid refresh token');
       } else {
         logger.info('User logged out successfully');
+      }
+
+      // Blacklist the access token so it cannot be reused within its remaining 24h window.
+      // We decode without verifying (signature already verified by middleware) to extract jti + exp.
+      if (accessToken) {
+        try {
+          const decoded = JWTService.decodeToken(accessToken) as any;
+          if (decoded?.jti && decoded?.exp) {
+            const nowSec = Math.floor(Date.now() / 1000);
+            const remainingTtlMs = Math.max((decoded.exp - nowSec) * 1000, 0);
+            if (remainingTtlMs > 0) {
+              await cacheService.blacklistJti(decoded.jti, remainingTtlMs);
+              logger.info('Access token blacklisted on logout', {
+                userId: decoded.userId,
+                remainingTtlMs
+              });
+            }
+          }
+        } catch (blacklistErr: any) {
+          // Non-fatal — refresh token is already deleted, user can't get new tokens
+          logger.warn('Failed to blacklist access token on logout', { error: blacklistErr.message });
+        }
       }
     } catch (error) {
       logger.error('Logout failed', error);
@@ -684,6 +681,7 @@ export class AuthService {
     success: boolean;
     user?: UserProfile;
     tokens?: AuthTokens;
+    firebaseUid?: string;
     isNewUser?: boolean;
     error?: { message: string; code?: string };
   }> {
@@ -773,12 +771,14 @@ export class AuthService {
       const accessToken = JWTService.generateAccessToken(tokenPayload);
       const refreshToken = JWTService.generateRefreshToken(tokenPayload);
 
-      // Store refresh token
+      // Store refresh token with device tracking
       await prisma.refreshToken.create({
         data: {
           token: refreshToken,
           userId: user.id,
-          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+          deviceType: 'OTHER', // Google auth — device type unknown at this point
+          lastUsedAt: new Date()
         }
       });
 
@@ -796,6 +796,7 @@ export class AuthService {
         success: true,
         user: completeUserProfile,
         tokens: { accessToken, refreshToken },
+        firebaseUid: googleUser.uid, // Required for frontend silent re-auth
         isNewUser
       };
 

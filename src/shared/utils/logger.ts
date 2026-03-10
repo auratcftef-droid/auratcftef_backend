@@ -8,8 +8,58 @@ if (!fs.existsSync(logsDir)) {
   fs.mkdirSync(logsDir, { recursive: true });
 }
 
+// Sensitive keys to redact
+const SENSITIVE_KEYS = [
+  'password',
+  'passwordHash',
+  'token',
+  'refreshToken',
+  'accessToken',
+  'secret',
+  'apiKey',
+  'authorization',
+  'stripeSecretKey',
+  'mistralApiKey',
+  'geminiApiKey',
+  'vapiApiKey',
+  'azureOpenaiApiKey'
+];
+
+/**
+ * Redact sensitive information from log metadata
+ */
+const redactFormat = winston.format((info) => {
+  const redact = (obj: any): any => {
+    if (!obj || typeof obj !== 'object') return obj;
+
+    const newObj = Array.isArray(obj) ? [...obj] : { ...obj };
+
+    for (const key in newObj) {
+      if (SENSITIVE_KEYS.some(sk => key.toLowerCase().includes(sk.toLowerCase()))) {
+        newObj[key] = '[REDACTED]';
+      } else if (typeof newObj[key] === 'object') {
+        newObj[key] = redact(newObj[key]);
+      }
+    }
+    return newObj;
+  };
+
+  const { message, level, timestamp, stack, service, ...meta } = info;
+  const redactedMeta = redact(meta);
+
+  return {
+    message,
+    level,
+    timestamp,
+    stack,
+    service,
+    ...redactedMeta
+  };
+});
+
 // Custom log format
 const logFormat = winston.format.combine(
+  redactFormat(),
   winston.format.timestamp({
     format: 'YYYY-MM-DD HH:mm:ss'
   }),
@@ -20,6 +70,7 @@ const logFormat = winston.format.combine(
 
 // Console format for development
 const consoleFormat = winston.format.combine(
+  redactFormat(),
   winston.format.colorize(),
   winston.format.timestamp({
     format: 'HH:mm:ss'

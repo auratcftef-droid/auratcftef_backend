@@ -1,4 +1,9 @@
+import { IEmailProvider } from '../../infrastructure/email/providers/BrevoProvider';
+import { BrevoProvider } from '../../infrastructure/email/providers/BrevoProvider';
+import { AuthTemplates } from '../../infrastructure/email/templates/AuthTemplates';
+import { NotificationTemplates } from '../../infrastructure/email/templates/NotificationTemplates';
 import nodemailer from 'nodemailer';
+
 import { logger } from '@shared/utils/logger';
 import TemporaryTokenService from './TemporaryTokenService';
 import fs from 'fs';
@@ -168,54 +173,67 @@ export interface OneOnOneSessionEmailData {
 }
 
 export class EmailService {
-  private static transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST || process.env.TWILIO_SMTP_HOST || 'smtp.gmail.com',
-    port: parseInt(process.env.SMTP_PORT || process.env.TWILIO_SMTP_PORT || '587'),
-    secure: process.env.SMTP_SECURE === 'true' || process.env.TWILIO_SMTP_SECURE === 'true',
-    auth: {
-      user: process.env.SMTP_USER || process.env.TWILIO_SMTP_USER,
-      pass: process.env.SMTP_PASS || process.env.TWILIO_SMTP_PASS
-    },
-    // Configuration Twilio SendGrid si disponible
-    ...(process.env.TWILIO_SMTP_HOST && {
-      pool: true,
-      maxConnections: 1,
-      rateDelta: 1000,
-      rateLimit: 14
-    })
-  });
+  private static provider: IEmailProvider = new BrevoProvider();
 
-  private static fromAddress = `${process.env.EMAIL_FROM_NAME || 'AURA.CA'} <${process.env.EMAIL_FROM_ADDRESS || process.env.SMTP_USER || process.env.TWILIO_SMTP_USER || 'noreply@tcftef.com'}>`;
-  
-  private static replyToAddress = process.env.EMAIL_REPLY_TO || process.env.EMAIL_FROM_ADDRESS || 'periclesngon01@gmail.com';
-  private static transporterVerified = false;
-  private static transporterVerificationPromise: Promise<void> | null = null;
-
-  private static async ensureTransporterReady(): Promise<void> {
-    if (this.transporterVerified) {
-      return;
-    }
-
-    if (!this.transporterVerificationPromise) {
-      this.transporterVerificationPromise = this.transporter.verify()
-        .then(() => {
-          this.transporterVerified = true;
-          console.log('✅ EmailService: SMTP transporter verified and ready');
-        })
-        .catch((error: any) => {
-          console.error('❌ EmailService: SMTP transporter verification failed', {
-            error: error?.message,
-            code: error?.code,
-            command: error?.command,
-            response: error?.response
-          });
-          this.transporterVerificationPromise = null;
-          throw error;
-        });
-    }
-
-    return this.transporterVerificationPromise;
+  static setProvider(provider: IEmailProvider) {
+    this.provider = provider;
   }
+
+  static async sendWelcomeEmail(data: WelcomeEmailData): Promise<boolean> {
+    const options = await AuthTemplates.getWelcomeEmail(data);
+    return this.sendEmail(options);
+  }
+
+  static async sendAccountExistsEmail(email: string, firstName: string): Promise<boolean> {
+    const loginUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/connexion`;
+    const resetUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/mot-de-passe-oublie`;
+
+    return this.sendEmail({
+      to: email,
+      subject: "Compte déjà existant sur AURA.CA",
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
+          <h2 style="color: #059669;">Bonjour ${firstName},</h2>
+          <p>Quelqu'un a tenté de créer un nouveau compte sur <strong>AURA.CA</strong> en utilisant cette adresse e-mail.</p>
+          <p>Cependant, un compte est déjà associé à cette adresse. Si c'est vous, vous pouvez vous connecter directement ici :</p>
+          <div style="margin: 25px 0;">
+            <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Se connecter</a>
+          </div>
+          <p>Si vous avez oublié votre mot de passe, vous pouvez le réinitialiser ici : <a href="${resetUrl}" style="color: #059669;">Réinitialiser mon mot de passe</a></p>
+          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 25px 0;">
+          <p style="font-size: 12px; color: #64748b;">Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail en toute sécurité. Votre compte reste sécurisé.</p>
+          <p style="font-size: 12px; color: #64748b;">L'équipe AURA.CA</p>
+        </div>
+      `
+    });
+  }
+
+  static async sendCourseEnrollmentEmail(data: CourseEnrollmentEmailData): Promise<boolean> {
+    const options = await NotificationTemplates.getCourseEnrollmentEmail(data);
+    return this.sendEmail(options);
+  }
+
+  static async sendTestResultsEmail(data: TestResultEmailData): Promise<boolean> {
+    const options = await NotificationTemplates.getTestResultEmail(data);
+    return this.sendEmail(options);
+  }
+
+  static async sendTestResultEmail(data: TestResultEmailData): Promise<boolean> {
+    return this.sendTestResultsEmail(data);
+  }
+
+  static async sendLiveSessionReminderEmail(data: { firstName: string, email: string, sessionTitle: string, sessionDate?: string, sessionTime: string, joinUrl: string, duration?: number }): Promise<boolean> {
+    return this.sendEmail({
+      to: data.email,
+      subject: `Rappel : Session en direct "${data.sessionTitle}"`,
+      html: `Bonjour ${data.firstName}, la session en direct commence le ${data.sessionDate || 'bientôt'} à ${data.sessionTime}. <a href="${data.joinUrl}">Rejoindre</a>`
+    });
+  }
+
+  static async sendLiveSessionReminderConfirmationEmail(data: any): Promise<boolean> {
+    return this.sendLiveSessionReminderEmail(data);
+  }
+
 
   /**
    * Get logo as base64 data URI for emails (embedded directly)
@@ -263,18 +281,18 @@ export class EmailService {
    */
   private static async wrapEmailWithProfessionalDesign(htmlContent: string): Promise<string> {
     const logoDataUri = await this.getLogoDataUri();
-    
+
     // Extract body content from existing HTML (remove DOCTYPE, html, head, body tags if present)
     let bodyContent = htmlContent;
     const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*)<\/body>/i);
     if (bodyMatch) {
       bodyContent = bodyMatch[1];
     }
-    
+
     // Remove any existing wrapper divs that might be in the content
     bodyContent = bodyContent.replace(/<div[^>]*class="[^"]*container[^"]*"[^>]*>/gi, '');
     bodyContent = bodyContent.replace(/<\/div>/gi, '');
-    
+
     return `
     <!DOCTYPE html>
     <html lang="fr">
@@ -418,7 +436,7 @@ export class EmailService {
       <div class="pt-8" style="padding-top: 2rem;">
         <p class="text-slate-600 text-base font-normal leading-normal pb-4" style="color: #64748b; font-size: 1rem; font-weight: 400; line-height: 1.5; padding-bottom: 1rem;">Pour garantir la meilleure expérience, veuillez vérifier les points suivants :</p>
         <ul class="space-y-3" style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem;">`;
-      
+
       checklist.forEach(item => {
         html += `
           <li class="flex items-center gap-3" style="display: flex; align-items: center; gap: 0.75rem;">
@@ -426,7 +444,7 @@ export class EmailService {
             <span class="text-[#1A1A1A] text-sm" style="color: #1A1A1A; font-size: 0.875rem;">${item}</span>
           </li>`;
       });
-      
+
       html += `
         </ul>
       </div>`;
@@ -445,338 +463,7 @@ export class EmailService {
    * Send a generic email
    */
   static async sendEmail(options: EmailOptions): Promise<boolean> {
-    await this.ensureTransporterReady();
-
-    console.log('📧 Preparing to send email:', {
-      to: options.to,
-      subject: options.subject,
-      from: this.fromAddress,
-      hasHtml: !!options.html,
-      hasText: !!options.text,
-      htmlLength: options.html?.length,
-      textLength: options.text?.length
-    });
-
-    const mailOptions = {
-      from: this.fromAddress,
-      replyTo: this.replyToAddress,
-      to: Array.isArray(options.to) ? options.to.join(', ') : options.to,
-      subject: options.subject,
-      html: options.html,
-      text: options.text || (options.html ? this.htmlToText(options.html) : undefined),
-      attachments: options.attachments
-    };
-
-    try {
-      console.log('📧 Sending via SMTP...', {
-        host: process.env.SMTP_HOST || process.env.TWILIO_SMTP_HOST,
-        port: process.env.SMTP_PORT || process.env.TWILIO_SMTP_PORT,
-        secure: process.env.SMTP_SECURE || process.env.TWILIO_SMTP_SECURE
-      });
-
-      console.log('📧 EmailService.sendEmail: Attempting to send email...', {
-        to: options.to,
-        subject: options.subject,
-        from: mailOptions.from
-      });
-      
-      const result = await this.transporter.sendMail(mailOptions);
-      
-      console.log('✅ EmailService.sendEmail: Email sent successfully!', {
-        to: options.to,
-        subject: options.subject,
-        messageId: result.messageId,
-        response: result.response,
-        accepted: result.accepted,
-        rejected: result.rejected
-      });
-      
-      logger.info('Email sent successfully', {
-        to: options.to,
-        subject: options.subject,
-        messageId: result.messageId
-      });
-
-      return true;
-    } catch (error: any) {
-      console.error('❌ EmailService.sendEmail: Failed to send email', {
-        to: options.to,
-        subject: options.subject,
-        error: error?.message,
-        code: error?.code,
-        command: error?.command,
-        response: error?.response
-      });
-      
-      logger.error('Failed to send email', {
-        to: options.to,
-        subject: options.subject,
-        error: error instanceof Error ? error.message : 'Unknown error'
-      });
-
-      throw error;
-    }
-  }
-
-  /**
-   * Send welcome email to new users
-   */
-  static async sendWelcomeEmail(data: WelcomeEmailData): Promise<boolean> {
-    const subject = 'Bienvenue sur AURA Learning Platform';
-    
-    const content = `
-      <p style="margin-bottom: 1rem;">Félicitations! Votre compte sur <strong>AURA Learning Platform</strong> a été créé avec succès. Nous sommes ravis de vous accompagner dans votre préparation aux examens TCF et TEF.</p>
-      <p style="margin-bottom: 1rem;"><strong>Vos informations de connexion:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Email: ${data.email}</li>
-        <li style="margin-bottom: 0.5rem;">Plateforme: <a href="${data.loginUrl}" style="color: #06f957; text-decoration: none;">AURA Learning Platform</a></li>
-      </ul>
-      <p style="margin-bottom: 1rem;"><strong>Conseil:</strong> Commencez par passer notre test de niveau pour obtenir un parcours personnalisé.</p>`;
-
-    const html = this.generateEmailContent(
-      'Bienvenue sur AURA Learning Platform',
-      `Bonjour ${data.firstName} ${data.lastName},`,
-      content,
-      'Commencer maintenant',
-      data.loginUrl
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
-  }
-
-  /**
-   * Send course enrollment confirmation email
-   */
-  static async sendCourseEnrollmentEmail(data: CourseEnrollmentEmailData): Promise<boolean> {
-    const subject = `Inscription confirmée: ${data.courseName}`;
-    
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Cours</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.courseName}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Instructeur</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.instructorName}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Statut</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">Inscrit(e)</p>
-        </div>
-      </div>`;
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Félicitations! Votre inscription au cours <strong>"${data.courseName}"</strong> a été confirmée avec succès.</p>
-      ${detailsHtml}
-      <p style="margin-top: 1rem;"><strong>Prochaines étapes:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Accédez à votre cours via le lien ci-dessous</li>
-        <li style="margin-bottom: 0.5rem;">Consultez le programme et les ressources</li>
-        <li style="margin-bottom: 0.5rem;">Commencez votre première leçon</li>
-        <li style="margin-bottom: 0.5rem;">Rejoignez la communauté d'apprenants</li>
-      </ul>
-      <p style="margin-top: 1rem;"><strong>Astuce:</strong> Activez les notifications pour ne manquer aucune mise à jour du cours.</p>`;
-
-    const html = this.generateEmailContent(
-      `Inscription confirmée: ${data.courseName}`,
-      `Bonjour ${data.firstName},`,
-      content,
-      'Accéder au cours',
-      data.courseUrl
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
-  }
-
-  /**
-   * Send live session reminder confirmation email (when reminder is set)
-   */
-  static async sendLiveSessionReminderConfirmationEmail(data: LiveSessionEmailData & { reminderMinutes?: number }): Promise<boolean> {
-    const subject = `Rappel programmé: "${data.sessionTitle}"`;
-    
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Titre de la session</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionTitle}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Date</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionDate}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Heure</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionTime}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Durée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.duration} minutes</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Rappel</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">Vous recevrez un email ${data.reminderMinutes || 5} minutes avant le début de la session.</p>
-        </div>
-      </div>`;
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Ceci est un rappel pour votre session en direct programmée. Veuillez trouver les détails ci-dessous.</p>
-      ${detailsHtml}
-      <p style="margin-top: 1rem;">Nous vous enverrons un rappel par email ${data.reminderMinutes || 5} minutes avant le début de la session pour ne rien manquer.</p>`;
-
-    const html = this.generateEmailContent(
-      'Rappel : Vous avez ajouté un rappel',
-      `Bonjour ${data.firstName},`,
-      content
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
-  }
-
-  /**
-   * Send live session reminder email (before session starts)
-   */
-  static async sendLiveSessionReminderEmail(data: LiveSessionEmailData & { reminderMinutes?: number }): Promise<boolean> {
-    const reminderText = data.reminderMinutes ? `${data.reminderMinutes} minutes` : 'bientôt';
-    const subject = `Rappel: Session en direct "${data.sessionTitle}" dans ${reminderText}`;
-    
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Titre</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionTitle}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Date</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionDate}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Heure</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.sessionTime}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Durée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.duration} minutes</p>
-        </div>
-      </div>`;
-
-    const content = `
-      <p style="margin-bottom: 1rem; color: #dc2626; font-weight: 600;">Rappel Important: Votre session en direct commence dans ${reminderText}.</p>
-      <p style="margin-bottom: 1rem;">Veuillez trouver les détails de la session ci-dessous.</p>
-      ${detailsHtml}
-      <p style="margin-top: 1rem;">Rejoignez la session maintenant pour éviter tout problème technique.</p>`;
-
-    const checklist = [
-      'Testez votre connexion internet',
-      'Vérifiez votre micro et caméra',
-      'Préparez vos questions',
-      'Ayez un carnet et un stylo à portée de main'
-    ];
-
-    const html = this.generateEmailContent(
-      `Rappel : Session en direct "${data.sessionTitle}"`,
-      `Bonjour ${data.firstName},`,
-      content,
-      'Rejoindre la session',
-      data.joinUrl,
-      checklist
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
-  }
-
-  /**
-   * Send test results email
-   */
-  static async sendTestResultsEmail(data: TestResultEmailData): Promise<boolean> {
-    const subject = `Résultats de votre test: ${data.testName}`;
-    const passStatus = data.percentage >= 70 ? 'Excellent' : data.percentage >= 50 ? 'Bien' : 'À améliorer';
-    
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Score</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.score}/${data.totalQuestions}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Pourcentage</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.percentage}%</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Niveau</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.level}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Statut</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${passStatus}</p>
-        </div>
-      </div>`;
-
-    let recommendationsHtml = '';
-    if (data.recommendations && data.recommendations.length > 0) {
-      recommendationsHtml = `
-        <div style="margin-top: 1rem; margin-bottom: 1rem;">
-          <p style="margin-bottom: 0.5rem; font-weight: 600;">Recommandations personnalisées:</p>
-          <ul style="padding-left: 1.5rem;">
-            ${data.recommendations.map(rec => `<li style="margin-bottom: 0.5rem;">${rec}</li>`).join('')}
-          </ul>
-        </div>`;
-    }
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Voici les résultats de votre test <strong>"${data.testName}"</strong>:</p>
-      ${detailsHtml}
-      ${recommendationsHtml}
-      <p style="margin-top: 1rem;"><strong>Prochaines étapes:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Consultez le détail de vos réponses</li>
-        <li style="margin-bottom: 0.5rem;">Travaillez sur les points à améliorer</li>
-        <li style="margin-bottom: 0.5rem;">Passez au niveau suivant si éligible</li>
-        <li style="margin-bottom: 0.5rem;">Planifiez votre prochain test</li>
-      </ul>
-      <p style="margin-top: 1rem;">Continuez vos efforts! Chaque test vous rapproche de votre objectif.</p>`;
-
-    const html = this.generateEmailContent(
-      `Résultats de votre test: ${data.testName}`,
-      `Bonjour ${data.firstName},`,
-      content
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
-  }
-
-  /**
-   * Test email configuration
-   */
-  static async testEmailConfiguration(): Promise<boolean> {
-    try {
-      await this.transporter.verify();
-      logger.info('Email configuration is valid');
-      return true;
-    } catch (error) {
-      logger.error('Email configuration is invalid', { error });
-      return false;
-    }
+    return this.provider.sendEmail(options);
   }
 
   /**
@@ -784,17 +471,17 @@ export class EmailService {
    */
   static async sendVoiceSimulationBookingEmail(data: VoiceSimulationBookingEmailData & { accessUrl?: string; simulationId?: string }): Promise<boolean> {
     const subject = 'Confirmation de votre simulation vocale TCF/TEF';
-    
+
     const scheduledDate = new Date(data.scheduledDate);
-    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', { 
-      weekday: 'long', 
-      year: 'numeric', 
-      month: 'long', 
-      day: 'numeric' 
+    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
     });
-    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', { 
-      hour: '2-digit', 
-      minute: '2-digit' 
+    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit'
     });
 
     const detailsHtml = `
@@ -863,7 +550,7 @@ export class EmailService {
         subject,
         html: await this.wrapEmailWithProfessionalDesign(html)
       });
-      
+
       console.log('✅ EmailService: Voice simulation booking email sent successfully to:', data.email);
       return true;
     } catch (error: any) {
@@ -880,17 +567,17 @@ export class EmailService {
    */
   static async sendVoiceSimulationReschedulingEmail(data: VoiceSimulationReschedulingEmailData & { accessUrl?: string; simulationId?: string }): Promise<boolean> {
     const subject = 'Confirmation de reprogrammation - Simulation vocale TCF/TEF';
-    
+
     const scheduledDate = new Date(data.scheduledDate);
-    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', { 
-      weekday: 'long', 
-      year: 'numeric', 
-      month: 'long', 
-      day: 'numeric' 
+    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
     });
-    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', { 
-      hour: '2-digit', 
-      minute: '2-digit' 
+    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
+      hour: '2-digit',
+      minute: '2-digit'
     });
 
     const detailsHtml = `
@@ -936,7 +623,7 @@ export class EmailService {
         subject,
         html: await this.wrapEmailWithProfessionalDesign(html)
       });
-      
+
       console.log('✅ EmailService: Voice simulation rescheduling email sent successfully to:', data.email);
       return true;
     } catch (error: any) {
@@ -965,15 +652,15 @@ export class EmailService {
       const directAccessLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/voice-simulation/${data.simulationId}?token=${temporaryToken}`;
 
       const scheduledDate = new Date(data.scheduledDate);
-      const formattedDate = scheduledDate.toLocaleDateString('fr-FR', { 
-        weekday: 'long', 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
+      const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric'
       });
-      const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', { 
-        hour: '2-digit', 
-        minute: '2-digit' 
+      const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit'
       });
 
       const subject = 'Rappel : Votre simulation vocale débute bientôt';
@@ -1040,7 +727,7 @@ export class EmailService {
       if (score >= 50) return 'Passable';
       return 'À améliorer';
     };
-    
+
     const detailsHtml = `
       <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
         <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
@@ -1105,7 +792,7 @@ export class EmailService {
   static async sendVoiceSimulationCancellationEmail(data: VoiceSimulationCancellationEmailData): Promise<boolean> {
     try {
       const subject = 'Annulation : Simulation vocale TCF/TEF';
-      
+
       const html = `
       <!DOCTYPE html>
       <html>
@@ -1263,7 +950,7 @@ export class EmailService {
   static async sendImmigrationSimulationCancellationEmail(data: ImmigrationSimulationCancellationEmailData): Promise<boolean> {
     try {
       const subject = `Annulation : Simulation d'immigration ${data.country}`;
-      
+
       const countryNames: { [key: string]: string } = {
         'canada': 'Canada',
         'france': 'France',
@@ -1325,13 +1012,13 @@ export class EmailService {
   static async sendImmigrationSimulationReschedulingEmail(data: ImmigrationSimulationReschedulingEmailData): Promise<boolean> {
     try {
       const subject = 'Confirmation de reprogrammation - Simulation d\'immigration';
-      
+
       // Format date
       const scheduledDate = new Date(data.scheduledDate);
-      const dateStr = scheduledDate.toLocaleDateString('fr-FR', { 
-        weekday: 'long', 
-        year: 'numeric', 
-        month: 'long', 
+      const dateStr = scheduledDate.toLocaleDateString('fr-FR', {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit'
@@ -1426,7 +1113,7 @@ export class EmailService {
         subject,
         html: await this.wrapEmailWithProfessionalDesign(html)
       });
-      
+
       console.log('✅ EmailService: Immigration simulation rescheduling email sent successfully to:', data.to);
       return true;
     } catch (error: any) {
@@ -1634,7 +1321,7 @@ export class EmailService {
    */
   static async sendOneOnOneSessionEmail(data: OneOnOneSessionEmailData): Promise<boolean> {
     const subject = `Invitation à une session privée: ${data.sessionTitle}`;
-    
+
     const html = `
     <!DOCTYPE html>
     <html>
@@ -1704,13 +1391,13 @@ export class EmailService {
    */
   static async sendPasswordResetCode(data: { email: string; code: string; firstName?: string; lang?: 'fr' | 'en' }): Promise<boolean> {
     const isFrench = data.lang !== 'en';
-    const subject = isFrench 
+    const subject = isFrench
       ? 'Code de réinitialisation de mot de passe AURA.CA'
       : 'AURA.CA Password Reset Code';
-    
+
     const greeting = isFrench ? 'Bonjour' : 'Hello';
     const name = data.firstName || '';
-    
+
     const html = `
     <!DOCTYPE html>
     <html lang="${isFrench ? 'fr' : 'en'}">
@@ -1737,14 +1424,14 @@ export class EmailService {
                                     ${greeting}${name ? ` ${name}` : ''} !
                                 </h2>
                                 <p style="color:#555;line-height:1.6;margin-bottom:15px;">
-                                    ${isFrench 
-                                      ? 'Vous avez demandé à réinitialiser votre mot de passe pour votre compte AURA.CA.'
-                                      : 'You requested to reset your password for your AURA.CA account.'}
+                                    ${isFrench
+        ? 'Vous avez demandé à réinitialiser votre mot de passe pour votre compte AURA.CA.'
+        : 'You requested to reset your password for your AURA.CA account.'}
                                 </p>
                                 <p style="color:#555;line-height:1.6;margin-bottom:30px;">
-                                    ${isFrench 
-                                      ? 'Utilisez le code suivant pour réinitialiser votre mot de passe :'
-                                      : 'Use the following code to reset your password:'}
+                                    ${isFrench
+        ? 'Utilisez le code suivant pour réinitialiser votre mot de passe :'
+        : 'Use the following code to reset your password:'}
                                 </p>
                                 <div style="text-align:center;margin:30px 0;">
                                     <div style="display:inline-block;font-size:32px;font-weight:bold;letter-spacing:8px;color:#2ECC71;padding:20px 30px;background:#f0f9f4;border:2px solid #2ECC71;border-radius:8px;">
@@ -1754,15 +1441,15 @@ export class EmailService {
                                 <div style="background:#fff3cd;border-left:4px solid #ffc107;padding:15px;margin:20px 0;border-radius:4px;">
                                     <p style="color:#856404;margin:0;line-height:1.6;">
                                         <strong>${isFrench ? 'Important :' : 'Important:'}</strong>
-                                        ${isFrench 
-                                          ? 'Ce code expire dans 5 minutes. Ne partagez jamais ce code. Si vous n\'êtes pas à l\'origine de cette demande, ignorez cet email.'
-                                          : 'This code expires in 5 minutes. Never share this code. If you did not request this, please ignore this email.'}
+                                        ${isFrench
+        ? 'Ce code expire dans 5 minutes. Ne partagez jamais ce code. Si vous n\'êtes pas à l\'origine de cette demande, ignorez cet email.'
+        : 'This code expires in 5 minutes. Never share this code. If you did not request this, please ignore this email.'}
                                     </p>
                                 </div>
                                 <p style="color:#555;line-height:1.6;margin-top:20px;">
-                                    ${isFrench 
-                                      ? 'Besoin d\'aide ? Contactez notre équipe support.'
-                                      : 'Need help? Contact our support team.'}
+                                    ${isFrench
+        ? 'Besoin d\'aide ? Contactez notre équipe support.'
+        : 'Need help? Contact our support team.'}
                                 </p>
                             </td>
                         </tr>
@@ -1770,9 +1457,9 @@ export class EmailService {
                             <td style="padding:20px 40px;border-top:1px solid #eee;text-align:center;">
                                 <p style="color:#999;font-size:14px;margin:0;"><strong>AURA.CA</strong></p>
                                 <p style="color:#999;font-size:14px;margin:5px 0 0;">
-                                    ${isFrench 
-                                      ? 'Plateforme IA de préparation TCF/TEF'
-                                      : 'TCF/TEF AI Preparation Platform'}
+                                    ${isFrench
+        ? 'Plateforme IA de préparation TCF/TEF'
+        : 'TCF/TEF AI Preparation Platform'}
                                 </p>
                             </td>
                         </tr>
@@ -1812,7 +1499,6 @@ export class EmailService {
         hasPassword: !!(process.env.SMTP_PASS || process.env.TWILIO_SMTP_PASS)
       });
 
-      await this.ensureTransporterReady();
       console.log('✅ Transporter verified, sending test email...');
 
       const testHtml = `

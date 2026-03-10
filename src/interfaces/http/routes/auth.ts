@@ -63,6 +63,27 @@ router.post('/social/google', validate(authSchemas.googleAuth), AuthController.g
 router.get('/profile', authenticate, AuthController.getProfile);
 
 /**
+ * @route   GET /api/auth/silent-check
+ * @desc    Verify if session is valid without throwing on frontend (for silent Google re-auth)
+ * @access  Private
+ */
+router.get('/silent-check', authenticate, AuthController.silentCheck);
+
+/**
+ * @route   GET /api/auth/sessions
+ * @desc    Get all active sessions for user (Manage Devices)
+ * @access  Private
+ */
+router.get('/sessions', authenticate, AuthController.getSessions);
+
+/**
+ * @route   DELETE /api/auth/sessions/:sessionId
+ * @desc    Revoke a specific session
+ * @access  Private
+ */
+router.delete('/sessions/:sessionId', authenticate, AuthController.revokeSession);
+
+/**
  * @route   GET /api/auth/verify
  * @desc    Verify if token is valid
  * @access  Private

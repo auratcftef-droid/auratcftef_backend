@@ -6,6 +6,7 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { JWTService } from '@shared/utils/jwt';
 import { authenticate, requireRole } from '@interfaces/http/middleware/auth';
 import { temporaryOrRegularAuth } from '@interfaces/http/middleware/temporaryAuth';
+import { requireQuota } from '../middleware/requirePlan'; // Added this import
 import voiceSimulationService from '@domain/use-cases/VoiceSimulationService';
 import questionBankService from '@domain/use-cases/QuestionBankService';
 import vapiService from '@domain/use-cases/VapiService';
@@ -626,6 +627,58 @@ router.post('/preview', async (req, res) => {
     });
   }
 });
+
+/**
+ * @route POST /api/voice-simulations/start
+ * @desc Start a new or resume an existing voice simulation via Vapi
+ * @access Private
+ */
+router.post(
+  '/start',
+  authenticate,
+  requireQuota('VOICE'),
+  async (req: any, res: any, next: any) => {
+    try {
+      const { type, level, agentDifficulty, voicePreference } = req.body;
+      const userId = req.user.id;
+      const language = I18nService.getLanguageFromRequest(req);
+
+      const result = await (voiceSimulationService as any).startSimulation({
+        userId,
+        type,
+        level,
+        agentDifficulty,
+        voicePreference,
+        language
+      });
+
+      res.json({
+        success: true,
+        data: result,
+        message: 'Simulation started successfully'
+      });
+    } catch (error: any) {
+      const language = I18nService.getLanguageFromRequest(req);
+      console.error('❌ Start simulation error:', {
+        message: error.message,
+        stack: error.stack,
+        name: error.name,
+        userId: req.user?.id,
+        body: req.body
+      });
+
+      const errorMessage = error.message && (error.message.includes('voice.') || error.message.includes('error.'))
+        ? error.message
+        : error.message || 'Simulation start failed';
+
+      res.status(400).json({
+        success: false,
+        message: errorMessage,
+        error: error.message || 'Unknown error'
+      });
+    }
+  }
+);
 
 // Book a voice simulation
 router.post('/book', authenticate, async (req, res) => {
@@ -1255,6 +1308,49 @@ router.get('/question-bank/my-banks',
 );
 
 // ADMIN ROUTES
+
+// Create a new question bank directly (from JSON/manual input)
+router.post('/question-bank',
+  authenticate,
+  requireRole(['SENIOR_MANAGER', 'ADMIN']),
+  async (req, res) => {
+    try {
+      const { title, description, level, category, extractedQuestions, isActive } = req.body;
+      const managerId = req.user.id;
+
+      if (!title || !extractedQuestions || extractedQuestions.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Title and extractedQuestions are required'
+        });
+      }
+
+      // Create question bank record
+      const questionBank = await prisma.questionBank.create({
+        data: {
+          managerId,
+          title,
+          description,
+          extractedQuestions,
+          level: level as any,
+          category: category as any,
+          isActive: isActive !== undefined ? isActive : true
+        }
+      });
+
+      res.json({
+        success: true,
+        data: questionBank
+      });
+    } catch (error: any) {
+      console.error('Error creating question bank:', error);
+      res.status(500).json({
+        success: false,
+        message: error.message || 'Internal server error while creating question bank'
+      });
+    }
+  }
+);
 
 // Get all question banks
 router.get('/question-bank/all',
