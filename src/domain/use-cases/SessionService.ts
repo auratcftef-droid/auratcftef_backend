@@ -14,10 +14,13 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { cacheService } from '@domain/use-cases/CacheService';
 import { logger } from '@shared/utils/logger';
 import { SubscriptionTier } from '@prisma/client';
+import { ForbiddenError } from '@shared/utils/errors';
+
 
 // ─── Device Limits by Subscription Tier ─────────────────────────────────────
+// FREE: 2 so student app + one other device (e.g. admin or second device) both work
 export const DEVICE_LIMITS: Record<SubscriptionTier, number> = {
-    FREE: 1,
+    FREE: 2,
     ESSENTIAL: 2,
     PREMIUM: 2,
     PRO: 3
@@ -82,20 +85,26 @@ export class SessionService {
             }
         }
 
+        // If limit is reached, evict the oldest session instead of blocking login.
+        // This prevents "random 403 on login" when a stale session exists.
         if (activeSessions.length >= limit) {
-            logger.warn('Device limit reached for user', {
+            const toEvict = activeSessions[0];
+
+            logger.warn('Device limit reached for user - evicting oldest session', {
                 userId,
                 tier,
                 limit,
-                activeSessions: activeSessions.length
+                activeSessionsCount: activeSessions.length,
+                requestedDeviceId: deviceId,
+                evictedSessionId: toEvict?.id,
+                evictedDeviceId: toEvict?.deviceId
             });
-            // Throw with structured data the controller can use for bilingual response
-            const err: any = new Error('SESSION_LIMIT_EXCEEDED');
-            err.code = 'SESSION_LIMIT_EXCEEDED';
-            err.activeSessions = activeSessions;
-            err.limit = limit;
-            throw err;
+
+            if (toEvict?.id) {
+                await prisma.refreshToken.delete({ where: { id: toEvict.id } });
+            }
         }
+
     }
 
     /**

@@ -29,6 +29,23 @@ export class AuthController {
   });
 
   /**
+   * Check if account exists
+   */
+  static checkAccount = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { email } = req.query;
+    if (!email || typeof email !== 'string') {
+      res.status(400).json({ success: false, message: 'Email is required' });
+      return;
+    }
+
+    const result = await AuthService.checkAccountExistence(email);
+    res.status(200).json({
+      success: true,
+      data: result
+    });
+  });
+
+  /**
    * Register a new admin user
    */
   static registerAdmin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -58,8 +75,17 @@ export class AuthController {
    */
   static login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const loginData: LoginRequest = req.body;
+    
+    // Extract device ID and language from headers if available
+    const deviceId = (req.headers['x-device-id'] as string) || (req.body as any).deviceId;
+    const lang = (req.headers['x-lang'] as string) || (req.body as any).lang || 'fr';
 
-    const result = await AuthService.login(loginData);
+    const result = await AuthService.login({ 
+      ...loginData, 
+      deviceId,
+      lang: lang as any
+    });
+
 
     const response: ApiResponse = {
       success: true,
@@ -317,14 +343,17 @@ export class AuthController {
    */
   static googleAuth = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { idToken, email, firstName, lastName, profileImage } = req.body;
+    const deviceId = (req.headers['x-device-id'] as string) || (req.body as any).deviceId;
 
     const result = await AuthService.googleAuth({
       idToken,
       email,
       firstName,
       lastName,
-      profileImage
+      profileImage,
+      deviceId
     });
+
 
     if (result.success) {
       const response: ApiResponse = {

@@ -314,9 +314,9 @@ export const authSchemas = {
       'any.required': 'Google ID token is required'
     }),
     email: commonSchemas.email,
-    firstName: commonSchemas.name,
-    lastName: commonSchemas.name,
-    profileImage: Joi.string().uri().optional()
+    firstName: Joi.string().max(50).optional().allow('').default(''),
+    lastName: Joi.string().max(50).optional().allow('').default(''),
+    profileImage: Joi.string().uri().optional().allow('')
   })
 };
 

@@ -40,19 +40,9 @@ if (!admin.apps.length) {
         throw parseError;
       }
     }
-    // Option 3: Fallback to JSON file (for local development only)
+    // NO FALLBACK TO JSON FILE - Security requirement
     else {
-      const serviceAccountPath = path.join(__dirname, '../../tcftef-68b4c-firebase-adminsdk-fbsvc-49c8267271.json');
-      if (require('fs').existsSync(serviceAccountPath)) {
-        admin.initializeApp({
-          credential: admin.credential.cert(serviceAccountPath),
-          projectId: 'tcftef-68b4c'
-        });
-        console.log('✅ Firebase Admin SDK initialized with local JSON file');
-      } else {
-        console.warn('⚠️ Firebase credentials not found. Google authentication will not work.');
-        console.warn('⚠️ Set FIREBASE_PROJECT_ID, FIREBASE_PRIVATE_KEY, and FIREBASE_CLIENT_EMAIL environment variables');
-      }
+      throw new Error('Firebase Admin SDK initialization failed: No valid credentials provided');
     }
   } catch (error) {
     console.error('❌ Firebase initialization error:', error);
@@ -137,6 +127,30 @@ export class AuthService {
     } catch (error: any) {
       logger.error('Registration failed', error);
       throw error;
+    }
+  }
+
+  /**
+   * Check if account exists and its login method
+   */
+  static async checkAccountExistence(email: string): Promise<{ exists: boolean; loginMethod?: 'GOOGLE' | 'PASSWORD' }> {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { email: email.toLowerCase() },
+        select: { id: true, passwordHash: true }
+      });
+
+      if (!user) {
+        return { exists: false };
+      }
+
+      return {
+        exists: true,
+        loginMethod: user.passwordHash ? 'PASSWORD' : 'GOOGLE'
+      };
+    } catch (error) {
+      logger.error('Check account existence failed', error);
+      return { exists: false };
     }
   }
 
@@ -677,6 +691,7 @@ export class AuthService {
     firstName: string;
     lastName: string;
     profileImage?: string;
+    deviceId?: string;
   }): Promise<{
     success: boolean;
     user?: UserProfile;
@@ -708,12 +723,14 @@ export class AuthService {
       let isNewUser = false;
 
       if (!user) {
+        const firstName = (data.firstName || '').trim() || 'User';
+        const lastName = (data.lastName || '').trim() || '';
         // Create new user
         user = await prisma.user.create({
           data: {
             email: data.email.toLowerCase(),
-            firstName: data.firstName,
-            lastName: data.lastName,
+            firstName,
+            lastName,
             passwordHash: '', // No password for Google auth users
             role: UserRole.STUDENT, // Google auth is only for students
             status: UserStatus.ACTIVE,
@@ -745,19 +762,29 @@ export class AuthService {
         });
       }
 
-      // Ensure user is a student (Google auth is only for students)
+      
+      // ── Device limit enforcement ──────────────────────────────────────────
+      try {
+        await SessionService.enforceDeviceLimit(user.id, user.subscriptionTier, data.deviceId);
+      } catch (limitError: any) {
+         return {
+            success: false,
+            error: {
+              message: limitError.message,
+              code: limitError.code || 'SESSION_LIMIT_EXCEEDED'
+            }
+         };
+      }
+
+      // Allow users with other roles (ADMIN, MANAGER) to log in via Google 
+      // but warn if they are not students using the student app.
       if (user.role !== UserRole.STUDENT) {
-        logger.warn('Non-student attempted Google authentication', {
+        logger.info('Non-student logged in via Google', {
           userId: user.id,
-          role: user.role
+          role: user.role,
+          email: user.email
         });
-        return {
-          success: false,
-          error: {
-            message: 'Google authentication is only available for students',
-            code: 'INVALID_ROLE'
-          }
-        };
+        // We no longer block them with INVALID_ROLE (400)
       }
 
       // Generate tokens
@@ -772,12 +799,15 @@ export class AuthService {
       const refreshToken = JWTService.generateRefreshToken(tokenPayload);
 
       // Store refresh token with device tracking
+      const deviceType = SessionService.detectDeviceType(data.deviceId ? undefined : undefined); // userAgent not easily accessible here, but let's at least store deviceId
+      
       await prisma.refreshToken.create({
         data: {
           token: refreshToken,
           userId: user.id,
           expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
-          deviceType: 'OTHER', // Google auth — device type unknown at this point
+          deviceId: data.deviceId ?? null,
+          deviceType: 'OTHER', 
           lastUsedAt: new Date()
         }
       });

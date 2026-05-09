@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { JWTService } from '@shared/utils/jwt';
 import { AuthenticationError, AuthorizationError } from '@interfaces/http/middleware/errorHandler';
-import { UserRole, SubscriptionTier } from '@prisma/client';
+import { UserRole, SubscriptionTier, UserStatus } from '@prisma/client';
 import { JWTPayload } from '@shared/types';
 import { logger } from '@shared/utils/logger';
 import { cacheService } from '@domain/use-cases/CacheService';
 import { SessionService } from '@domain/use-cases/SessionService';
 import { getAuthError, detectLang } from '@shared/utils/authErrors';
+import { prisma } from '@infrastructure/prisma/connection';
 
 // Extend Express Request interface to include user
 declare global {
@@ -75,6 +76,46 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     // Record activity (current route) on every authenticated request
     const currentRoute = req.path ?? '/';
     await SessionService.recordActivity(decoded.userId, currentRoute).catch(() => { }); // non-fatal
+
+    // Check user status - block suspended/inactive users
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, status: true, role: true }
+    });
+
+    if (!user) {
+      logger.warn('User not found during authentication', { userId: decoded.userId });
+      res.status(401).json({ success: false, message: getAuthError('TOKEN_INVALID', lang) });
+      return;
+    }
+
+    if (user.status === UserStatus.SUSPENDED) {
+      logger.warn('Suspended user attempted to access protected route', { 
+        userId: decoded.userId, 
+        route: currentRoute,
+        role: user.role 
+      });
+      res.status(403).json({ 
+        success: false, 
+        message: getAuthError('ACCOUNT_SUSPENDED', lang),
+        code: 'ACCOUNT_SUSPENDED'
+      });
+      return;
+    }
+
+    if (user.status === UserStatus.INACTIVE) {
+      logger.warn('Inactive user attempted to access protected route', { 
+        userId: decoded.userId, 
+        route: currentRoute,
+        role: user.role 
+      });
+      res.status(403).json({ 
+        success: false, 
+        message: getAuthError('ACCOUNT_INACTIVE', lang),
+        code: 'ACCOUNT_INACTIVE'
+      });
+      return;
+    }
 
     // Attach user info to request
     req.user = decoded;
@@ -276,3 +317,84 @@ export const requirePaidSubscription = requireSubscriptionTier(
   SubscriptionTier.PREMIUM,
   SubscriptionTier.PRO
 );
+
+/**
+ * App section validation middleware
+ * Ensures users can only access APIs from their authorized app sections
+ * Prevents cross-app access (e.g., manager using student APIs)
+ */
+export const validateAppSection = (allowedSections: string[]) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      if (!req.user) {
+        throw new AuthenticationError('Authentication required');
+      }
+
+      const appSection = req.headers['x-app-section'] as string;
+      const userRole = req.user.role;
+
+      // Map roles to their allowed app sections
+      const roleSectionMap: Record<string, string[]> = {
+        [UserRole.STUDENT]: ['student'],
+        [UserRole.JUNIOR_MANAGER]: ['manager'],
+        [UserRole.SENIOR_MANAGER]: ['manager'],
+        [UserRole.ADMIN]: ['admin', 'manager', 'student'] // Admin can access all
+      };
+
+      const allowedSectionsForRole = roleSectionMap[userRole] || [];
+
+      // Check if the request's app section matches the user's role
+      if (!appSection || !allowedSectionsForRole.includes(appSection)) {
+        logger.warn('Cross-app access attempt blocked', {
+          userId: req.user.userId,
+          role: userRole,
+          attemptedSection: appSection,
+          allowedSections: allowedSectionsForRole,
+          path: req.path
+        });
+
+        res.status(403).json({
+          success: false,
+          message: 'Access denied. Invalid application section for your role.',
+          code: 'INVALID_APP_SECTION'
+        });
+        return;
+      }
+
+      // Additional check: if specific sections are provided, validate against them
+      if (allowedSections.length > 0 && !allowedSections.includes(appSection)) {
+        res.status(403).json({
+          success: false,
+          message: `Access denied. This endpoint is only accessible from: ${allowedSections.join(', ')}`,
+          code: 'SECTION_NOT_ALLOWED'
+        });
+        return;
+      }
+
+      logger.debug('App section validated', {
+        userId: req.user.userId,
+        role: userRole,
+        appSection
+      });
+
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+};
+
+/**
+ * Student-only middleware - only allows access from student app
+ */
+export const requireStudentSection = validateAppSection(['student']);
+
+/**
+ * Manager-only middleware - only allows access from manager app
+ */
+export const requireManagerSection = validateAppSection(['manager']);
+
+/**
+ * Admin-only middleware - only allows access from admin app
+ */
+export const requireAdminSection = validateAppSection(['admin']);

@@ -316,11 +316,11 @@ async function main() {
       price: 34900,
       billingCycle: 'monthly',
       features: ['Simulations illimitées', 'Tests illimités', 'Priorité support'],
-      maxVoiceSims: 999, // Use 999 for unlimited or null if schema allows
-      maxImmSims: 999,
-      maxTcfTefSims: 999,
-      maxTests: 999,
-      maxLiveSessions: 999,
+      maxVoiceSims: 10000, // Use 10000+ for infinity display on frontend
+      maxImmSims: 10000,
+      maxTcfTefSims: 10000,
+      maxTests: 10000,
+      maxLiveSessions: 10000,
       isActive: true,
       sortOrder: 3
     }

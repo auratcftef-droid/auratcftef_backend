@@ -51,7 +51,7 @@ export class VoiceSessionManager {
             const cacheKey = `voice-simulations:${userId}`;
             cacheService.delete(cacheKey);
         } catch (error) {
-            console.warn('⚠️ Failed to invalidate voice simulation cache for user:', userId, error);
+            console.warn('Failed to invalidate voice simulation cache for user:', userId, error);
         }
     }
 
@@ -102,7 +102,7 @@ export class VoiceSessionManager {
                     where: { callId: callId }
                 });
             } catch (error: any) {
-                console.warn('⚠️ Failed to load session from Prisma:', error.message);
+                console.warn('Failed to load session from Prisma:', error.message);
             }
         }
 

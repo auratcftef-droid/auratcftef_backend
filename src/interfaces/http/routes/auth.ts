@@ -14,6 +14,13 @@ const router = Router();
 router.post('/register', validate(authSchemas.register), AuthController.register);
 
 /**
+ * @route   GET /api/auth/check-account
+ * @desc    Check if an account exists (for student pre-auth check)
+ * @access  Public
+ */
+router.get('/check-account', AuthController.checkAccount);
+
+/**
  * @route   POST /api/auth/register-admin
  * @desc    Register new admin user (for testing/setup)
  * @access  Public (should be restricted in production)

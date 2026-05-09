@@ -1,6 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
 import { logger } from '@shared/utils/logger';
 import { config } from '@config/environment';
+import { detectLang, getAuthError } from '@shared/utils/authErrors';
+
 
 export interface AppError extends Error {
   statusCode?: number;
@@ -86,7 +88,13 @@ export const errorHandler = (
     statusCode = 400;
     message = 'File upload error';
     code = 'FILE_UPLOAD_ERROR';
+  } else if (code === 'SESSION_LIMIT_EXCEEDED') {
+    const lang = detectLang(req.headers['accept-language'], req.headers['x-lang'] as string);
+
+    message = getAuthError('SESSION_LIMIT_EXCEEDED', lang);
+    statusCode = 403;
   }
+
 
   // Log error
   logger.error('Request error', {

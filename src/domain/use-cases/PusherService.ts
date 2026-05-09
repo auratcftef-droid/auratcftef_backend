@@ -12,15 +12,29 @@ const pusher = new Pusher({
 
 // Test Pusher connection (non-blocking - don't fail app if Pusher is unavailable)
 setTimeout(() => {
+  console.log('📡 Testing Pusher connection...');
   pusher.trigger('test-channel', 'test-event', {
-    message: 'Pusher connection test'
+    message: 'Pusher connection test',
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV
   }).then(() => {
     logger.info('✅ Pusher connection successful');
+    console.log('✅ Pusher connection successful');
   }).catch((error) => {
-    logger.error('❌ Pusher connection failed (non-critical):', error?.message || error);
-    // Don't throw - Pusher is optional for basic functionality
+    const errorDetails = {
+      message: error?.message,
+      stack: error?.stack,
+      code: error?.code,
+      details: error
+    };
+    logger.error('❌ Pusher connection failed (non-critical):', errorDetails);
+    console.error('❌ Pusher connection failed (non-critical):', error?.message || 'Unknown error');
+    
+    if (process.env.NODE_ENV === 'development' || !process.env.NODE_ENV) {
+      console.error('Full Pusher Error:', JSON.stringify(errorDetails, null, 2));
+    }
   });
-}, 2000); // Delay to allow app to start first
+}, 5000); // Delay to allow app to start first
 
 export { pusher };
 

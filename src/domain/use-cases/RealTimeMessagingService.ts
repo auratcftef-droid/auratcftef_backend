@@ -21,8 +21,14 @@ export class RealTimeMessagingService {
   private userRooms: Map<string, Set<string>> = new Map(); // userId -> Set<roomIds>
   private typingUsers: Map<string, Map<string, number>> = new Map(); // roomId -> Map<userId, timestamp>
   private messageQueue: Redis | null;
+  private static instance: RealTimeMessagingService | null = null;
 
   constructor(server: any) {
+    // Singleton pattern
+    if (RealTimeMessagingService.instance) {
+      return RealTimeMessagingService.instance;
+    }
+    RealTimeMessagingService.instance = this;
     this.io = new SocketIOServer(server, {
       cors: {
         origin: process.env.FRONTEND_URL || "http://localhost:3000",
@@ -584,6 +590,43 @@ export class RealTimeMessagingService {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Get singleton instance
+   */
+  static getInstance(): RealTimeMessagingService | null {
+    return RealTimeMessagingService.instance;
+  }
+
+  /**
+   * Check if user is online (Redis-based)
+   */
+  static isUserOnline(userId: string): boolean {
+    const instance = RealTimeMessagingService.getInstance();
+    return instance ? instance.connectedUsers.has(userId) : false;
+  }
+
+  /**
+   * Get all online user IDs
+   */
+  static getOnlineUserIds(): string[] {
+    const instance = RealTimeMessagingService.getInstance();
+    return instance ? Array.from(instance.connectedUsers.keys()) : [];
+  }
+
+  /**
+   * Get online status for multiple users
+   */
+  static getUsersOnlineStatus(userIds: string[]): Map<string, boolean> {
+    const instance = RealTimeMessagingService.getInstance();
+    if (!instance) return new Map(userIds.map(id => [id, false]));
+    
+    const status = new Map<string, boolean>();
+    userIds.forEach(id => {
+      status.set(id, instance.connectedUsers.has(id));
+    });
+    return status;
   }
 }
 

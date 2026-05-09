@@ -1,15 +1,15 @@
 import express, { Request, Response, NextFunction } from 'express';
-import { authenticate } from '@interfaces/http/middleware/auth';
-import { NotificationService } from '@domain/use-cases/NotificationService';
+import { authenticate, optionalAuthenticate } from '@interfaces/http/middleware/auth';
+import { prisma } from '@config/database';
 import { pusherService } from '@domain/use-cases/PusherService';
+import { logger } from '@shared/utils/logger';
+import { PresenceService } from '@domain/use-cases/PresenceService';
 import { SecureSessionService } from '@domain/use-cases/SecureSessionService';
 import { EmailService } from '@domain/use-cases/EmailService';
+import { NotificationService } from '@domain/use-cases/NotificationService';
 
 const router = express.Router();
-
-// Workaround for Prisma client TypeScript issues
-const { PrismaClient } = require('@prisma/client');
-const prisma = new PrismaClient();
+const presenceService = new PresenceService();
 
 /**
  * @route GET /api/messages/unread-count
@@ -81,15 +81,16 @@ router.get('/', authenticate, async (req: Request, res: Response, next: NextFunc
       });
     }
     const { page = 1, limit = 20, type = 'received', contactId } = req.query;
+    const contactIdStr = Array.isArray(contactId) ? contactId[0] : contactId;
 
     let where: any;
 
-    if (contactId) {
+    if (contactIdStr) {
       // Get messages for specific conversation
       where = {
         OR: [
-          { senderId: userId, receiverId: contactId },
-          { senderId: contactId, receiverId: userId }
+          { senderId: userId, receiverId: contactIdStr },
+          { senderId: contactIdStr, receiverId: userId }
         ]
       };
     } else {
@@ -139,10 +140,10 @@ router.get('/', authenticate, async (req: Request, res: Response, next: NextFunc
     });
 
     const totalCount = await prisma.message.count({ where });
-    const unreadCount = contactId 
+    const unreadCount = contactIdStr 
       ? await prisma.message.count({
           where: { 
-            senderId: contactId, 
+            senderId: contactIdStr, 
             receiverId: userId, 
             isRead: false 
           }
@@ -463,45 +464,83 @@ router.get('/contacts', authenticate, async (req: Request, res: Response, next: 
     const lastMessageMap = new Map(lastMessages.map(m => [m.other_user_id, m]));
     const unreadCountMap = new Map(unreadCounts.map(u => [u.senderId, u.unread_count]));
     
-    // Combine data
-    const contactsWithLastMessage = contacts.map((contact) => {
-      const lastMessage = lastMessageMap.get(contact.id);
-      const unreadCount = unreadCountMap.get(contact.id) || 0;
-      
-      // FIXED: Enhanced online status detection for managers/admins
-      // For managers/admins: ACTIVE status = ONLINE
-      // For students: Only ONLINE status = online
-      const isManagerOrAdmin = contact.role === 'ADMIN' || contact.role === 'SENIOR_MANAGER' || contact.role === 'JUNIOR_MANAGER';
-      
-      const recentlyActive = contact.lastActivityAt ? 
-        (new Date().getTime() - new Date(contact.lastActivityAt).getTime()) < 5 * 60 * 1000 : 
-        false;
-      
-      // Managers/Admins: ONLINE or ACTIVE = online
-      // Students: Only ONLINE = online
-      const statusOnline = isManagerOrAdmin 
-        ? (contact.status === 'ONLINE' || contact.status === 'ACTIVE')
-        : (contact.status === 'ONLINE');
-      
-      const isOnline = statusOnline || recentlyActive;
-      
-      // Ensure status is always set (default to OFFLINE if null/undefined)
-      const finalStatus = contact.status || (isManagerOrAdmin ? 'ACTIVE' : 'OFFLINE');
-      
-      return {
-        ...contact,
-        status: finalStatus, // Ensure status is always included
-        isOnline,
-        lastSeen: contact.lastActivityAt || contact.updatedAt,
-        lastMessageTime: lastMessage?.createdAt?.toISOString() || null,
-        lastMessageContent: lastMessage?.content || null,
-        unreadCount
-      };
-    });
+    // Combine data with real-time presence
+    const contactsWithLastMessage = await Promise.all(
+      contacts.map(async (contact) => {
+        const lastMessage = lastMessageMap.get(contact.id);
+        const unreadCount = unreadCountMap.get(contact.id) || 0;
+        
+        // Use PresenceService for real-time online status
+        const isOnline = await presenceService.isUserOnline(contact.id);
+        
+        // Ensure status is always set (default to OFFLINE if null/undefined)
+        const isManagerOrAdmin = contact.role === 'ADMIN' || contact.role === 'SENIOR_MANAGER' || contact.role === 'JUNIOR_MANAGER';
+        const finalStatus = contact.status || (isManagerOrAdmin ? 'ACTIVE' : 'OFFLINE');
+        
+        return {
+          ...contact,
+          status: finalStatus, // Ensure status is always included
+          isOnline,
+          lastSeen: contact.lastActivityAt || contact.updatedAt,
+          lastMessageTime: lastMessage?.createdAt?.toISOString() || null,
+          lastMessageContent: lastMessage?.content || null,
+          unreadCount
+        };
+      })
+    );
 
     res.json({
       success: true,
       data: contactsWithLastMessage
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+
+/**
+ * @route POST /api/messages/conversations
+ * @desc Create or get existing conversation with a user
+ * @access Private
+ */
+router.post('/conversations', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const userId = req.user!.userId;
+    const { contactId } = req.body;
+
+    if (!contactId) {
+      return res.status(400).json({
+        success: false,
+        error: 'Contact ID is required'
+      });
+    }
+
+    // Check if conversation already exists by looking for messages between these users
+    const existingMessage = await prisma.message.findFirst({
+      where: {
+        OR: [
+          { senderId: userId, receiverId: contactId },
+          { senderId: contactId, receiverId: userId }
+        ]
+      },
+      select: { conversationId: true }
+    });
+
+    let conversationId: string;
+
+    if (existingMessage) {
+      // Use existing conversation ID
+      conversationId = existingMessage.conversationId;
+    } else {
+      // Create new conversation ID (UUID)
+      const { randomUUID } = require('crypto');
+      conversationId = randomUUID();
+    }
+
+    res.json({
+      success: true,
+      data: { conversationId }
     });
   } catch (error) {
     next(error);
@@ -577,8 +616,7 @@ router.get('/:id', authenticate, async (req: Request, res: Response, next: NextF
       await prisma.message.update({
         where: { id },
         data: { 
-          isRead: true,
-          readAt: new Date()
+          isRead: true
         }
       });
       
@@ -596,8 +634,7 @@ router.get('/:id', authenticate, async (req: Request, res: Response, next: NextF
             status: 'UNREAD'
           },
           data: {
-            status: 'READ',
-            readAt: new Date()
+            status: 'READ'
           }
         });
         
@@ -716,8 +753,7 @@ router.put('/:id/read', authenticate, async (req: Request, res: Response, next: 
         receiverId: userId
       },
       data: {
-        isRead: true,
-        readAt: new Date()
+        isRead: true
       }
     });
 
@@ -742,8 +778,7 @@ router.put('/:id/read', authenticate, async (req: Request, res: Response, next: 
           status: 'UNREAD'
         },
         data: {
-          status: 'READ',
-          readAt: new Date()
+          status: 'READ'
         }
       });
       
@@ -1016,7 +1051,7 @@ router.post('/typing', authenticate, async (req: Request, res: Response, next: N
 
 /**
  * @route POST /api/messages/presence
- * @desc Update user presence status
+ * @desc Update user presence status (using PresenceService)
  * @access Private
  */
 router.post('/presence', authenticate, async (req: Request, res: Response, next: NextFunction) => {
@@ -1024,26 +1059,16 @@ router.post('/presence', authenticate, async (req: Request, res: Response, next:
     const userId = req.user!.userId;
     const { isOnline } = req.body;
 
-    // Update user's last activity in database
-    try {
-    await prisma.user.update({
-      where: { id: userId },
-      data: { 
-        lastActivityAt: new Date(),
-        status: isOnline ? 'ONLINE' : 'OFFLINE'
-      }
-    });
-    } catch (dbError) {
-      console.error('Database update failed, continuing with presence broadcast:', dbError);
-      // Continue with presence broadcast even if DB update fails
+    // Use PresenceService for consistent presence management
+    if (isOnline) {
+      await presenceService.heartbeat(userId, 'online');
+    } else {
+      await presenceService.setOffline(userId);
     }
-
-    // Broadcast presence update via Pusher
-    await pusherService.sendPresenceUpdate(userId, isOnline);
 
     res.json({
       success: true,
-      message: 'Presence updated'
+      message: 'Presence updated via PresenceService'
     });
   } catch (error) {
     next(error);
@@ -1059,33 +1084,15 @@ router.post('/presence-offline', async (req: Request, res: Response, next: NextF
   try {
     const { userId } = req.body || {};
 
-    // Minimal validation: require a plausible userId
-    if (!userId || typeof userId !== 'string' || userId.length < 10) {
-      return res.status(400).json({ success: false, error: 'Invalid userId' });
+    if (!userId || typeof userId !== 'string') {
+      return res.json({ success: true, message: 'Invalid user ID, ignoring' });
     }
 
-    // Best-effort DB update; ignore failures to avoid blocking beacon
-    try {
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          lastActivityAt: new Date(),
-          status: 'OFFLINE'
-        }
-      });
-    } catch (dbErr) {
-      console.warn('presence-offline DB update failed:', dbErr);
-    }
-
-    // Broadcast presence update to listeners
-    try {
-      await pusherService.sendPresenceUpdate(userId, false);
-    } catch (pushErr) {
-      console.warn('presence-offline pusher broadcast failed:', pushErr);
-    }
+    // Use PresenceService for consistent presence management
+    await presenceService.setOffline(userId);
 
     // Always return success to allow the browser to finalize the beacon
-    return res.json({ success: true, message: 'User set OFFLINE' });
+    return res.json({ success: true, message: 'User set OFFLINE via PresenceService' });
   } catch (error) {
     // Never throw for beacon path; return success to avoid retries
     console.error('presence-offline error:', error);

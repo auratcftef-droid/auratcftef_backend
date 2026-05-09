@@ -250,6 +250,72 @@ export class CloudinaryService {
   }
 
   /**
+   * List uploaded resources under a folder prefix.
+   * Used when the frontend wants to browse Cloudinary-first content.
+   */
+  static async listFolderResources(options: {
+    prefix: string;
+    resourceType?: 'image' | 'video' | 'raw';
+    maxResults?: number;
+    nextCursor?: string;
+  }): Promise<{
+    resources: Array<{
+      public_id: string;
+      secure_url: string;
+      resource_type: string;
+      format?: string;
+      bytes?: number;
+      duration?: number;
+      created_at?: string;
+      tags?: string[];
+      context?: any;
+    }>;
+    nextCursor?: string;
+  }> {
+    if (!this.isConfigured()) {
+      throw new ValidationError('Cloudinary is not configured');
+    }
+
+    const {
+      prefix,
+      resourceType = 'auto' as any,
+      maxResults = 200,
+      nextCursor
+    } = options;
+
+    try {
+      // cloudinary.api.resources supports prefix filtering (folder-like listing)
+      const result: any = await cloudinary.api.resources({
+        type: 'upload',
+        prefix,
+        resource_type: resourceType,
+        max_results: maxResults,
+        next_cursor: nextCursor
+      });
+
+      return {
+        resources: (result.resources || []).map((r: any) => ({
+          public_id: r.public_id,
+          secure_url: r.secure_url,
+          resource_type: r.resource_type,
+          format: r.format,
+          bytes: r.bytes,
+          duration: r.duration,
+          created_at: r.created_at,
+          tags: r.tags,
+          context: r.context
+        })),
+        nextCursor: result.next_cursor
+      };
+    } catch (error) {
+      logger.error('Failed to list Cloudinary folder resources', { error, prefix, resourceType });
+      throw new ValidationError(
+        `Failed to list Cloudinary resources: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
+    }
+  }
+
+  /**
    * Generate transformation URL
    */
   static generateTransformationUrl(

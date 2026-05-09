@@ -7,6 +7,7 @@ import { logger } from '@shared/utils/logger';
 import { ValidationError } from '@shared/utils/errors';
 import { prisma } from '@/lib/prisma';
 import { SubscriptionTier } from '@prisma/client';
+import { CloudinaryService } from '@domain/use-cases/CloudinaryService';
 
 const router = Router();
 
@@ -267,6 +268,115 @@ router.get('/test-cloudinary',
     }
   }
 );
+
+/**
+ * @route GET /api/content-management/cloudinary/courses
+ * @desc  List Cloudinary-backed course media (video/note) by folder
+ * @access Public (optional auth)
+ */
+router.get('/cloudinary/courses', optionalAuthenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = Math.min(parseInt((req.query.limit as string) || '50'), 200);
+
+    // These match ContentManagementService.uploadContent() folder convention:
+    // tcf-tef-platform/content/{note|video}
+    const [videos, notes] = await Promise.all([
+      CloudinaryService.listFolderResources({
+        prefix: 'tcf-tef-platform/content/video',
+        resourceType: 'video',
+        maxResults: limit
+      }),
+      CloudinaryService.listFolderResources({
+        prefix: 'tcf-tef-platform/content/note',
+        resourceType: 'raw',
+        maxResults: limit
+      })
+    ]);
+
+    const items = [...videos.resources, ...notes.resources]
+      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+      .slice(0, limit)
+      .map((r) => {
+        const name = r.public_id.split('/').pop() || r.public_id;
+        const tags = r.tags || [];
+        // tags are set on upload: [contentType, level, category]
+        const level = tags.find(t => /^[ABC][12]$/.test(String(t))) || undefined;
+        const category = tags.find(t => ['GRAMMAR','LISTENING','READING','VOCABULARY','WRITING','ORAL','TCF_TEF','TEST','CORRIGER_TCF'].includes(String(t))) || undefined;
+
+        // Prefer a Cloudinary thumbnail if it's a video
+        const thumbnailUrl = r.resource_type === 'video'
+          ? CloudinaryService.getVideoThumbnailUrl(r.public_id)
+          : undefined;
+
+        return {
+          id: r.public_id,
+          title: name.replace(/[-_]/g, ' '),
+          description: '',
+          level,
+          category,
+          contentType: r.resource_type === 'video' ? 'VIDEO' : 'NOTE',
+          fileUrl: r.secure_url,
+          thumbnail: thumbnailUrl,
+          tags,
+          createdAt: r.created_at
+        };
+      });
+
+    res.json({ success: true, data: items });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @route GET /api/content-management/cloudinary/tests
+ * @desc  List Cloudinary-backed tests/corrections by folder
+ * @access Public (optional auth)
+ */
+router.get('/cloudinary/tests', optionalAuthenticate, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const limit = Math.min(parseInt((req.query.limit as string) || '50'), 200);
+
+    const [tests, corrections] = await Promise.all([
+      CloudinaryService.listFolderResources({
+        prefix: 'tcf-tef-platform/content/test',
+        resourceType: 'raw',
+        maxResults: limit
+      }),
+      CloudinaryService.listFolderResources({
+        prefix: 'tcf-tef-platform/content/corriger_tcf',
+        resourceType: 'raw',
+        maxResults: limit
+      })
+    ]);
+
+    const items = [...tests.resources, ...corrections.resources]
+      .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+      .slice(0, limit)
+      .map((r) => {
+        const name = r.public_id.split('/').pop() || r.public_id;
+        const tags = r.tags || [];
+        const level = tags.find(t => /^[ABC][12]$/.test(String(t))) || undefined;
+        const category = tags.find(t => ['GRAMMAR','LISTENING','READING','VOCABULARY','WRITING','ORAL','TCF_TEF','TEST','CORRIGER_TCF'].includes(String(t))) || undefined;
+
+        return {
+          id: r.public_id,
+          title: name.replace(/[-_]/g, ' '),
+          description: '',
+          level,
+          category,
+          contentType: r.public_id.includes('/corriger_tcf') ? 'CORRIGER_TCF' : 'TEST',
+          fileUrl: r.secure_url,
+          tags,
+          createdAt: r.created_at
+        };
+      });
+
+    res.json({ success: true, data: items });
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * @route GET /api/content/courses

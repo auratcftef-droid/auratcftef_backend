@@ -52,52 +52,44 @@ export class ReminderSchedulerService {
       for (const reminder of pendingReminders) {
         try {
           const sessionDate = new Date(reminder.session.date);
-          
+
           const emailData = {
             firstName: reminder.user.firstName || 'Étudiant',
             email: reminder.user.email,
             sessionTitle: reminder.session.title,
-            sessionDate: sessionDate.toLocaleDateString('fr-FR', { 
-              weekday: 'long', 
-              year: 'numeric', 
-              month: 'long', 
-              day: 'numeric' 
+            sessionDate: sessionDate.toLocaleDateString('fr-FR', {
+              weekday: 'long',
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric'
             }),
-            sessionTime: sessionDate.toLocaleTimeString('fr-FR', { 
-              hour: '2-digit', 
-              minute: '2-digit' 
+            sessionTime: sessionDate.toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit'
             }),
             joinUrl: `${process.env.FRONTEND_URL || 'http://localhost:3000'}/live`,
             duration: reminder.session.duration || 60,
             reminderMinutes: reminder.reminderTime
           };
 
-          // Send reminder email
-          const emailSent = await EmailService.sendLiveSessionReminderEmail(emailData);
+          // Send reminder email (fire and forget)
+          EmailService.sendLiveSessionReminderEmail(emailData);
 
-          if (emailSent) {
-            // Mark reminder as sent
-            await prisma.sessionReminder.update({
-              where: { id: reminder.id },
-              data: {
-                emailSent: true,
-                sentAt: new Date()
-              }
-            });
+          // Mark reminder as sent
+          await prisma.sessionReminder.update({
+            where: { id: reminder.id },
+            data: {
+              emailSent: true,
+              sentAt: new Date()
+            }
+          });
 
-            logger.info(`✅ Reminder email sent successfully`, {
-              reminderId: reminder.id,
-              userId: reminder.userId,
-              sessionId: reminder.sessionId,
-              reminderTime: reminder.reminderTime
-            });
-          } else {
-            logger.error(`❌ Failed to send reminder email`, {
-              reminderId: reminder.id,
-              userId: reminder.userId,
-              sessionId: reminder.sessionId
-            });
-          }
+          logger.info(`✅ Reminder email queued successfully`, {
+            reminderId: reminder.id,
+            userId: reminder.userId,
+            sessionId: reminder.sessionId,
+            reminderTime: reminder.reminderTime
+          });
         } catch (error: any) {
           logger.error(`❌ Error processing reminder ${reminder.id}:`, {
             error: error.message,
@@ -117,7 +109,7 @@ export class ReminderSchedulerService {
    */
   static startScheduler(): NodeJS.Timeout {
     logger.info('🕐 Starting reminder scheduler (runs every minute)');
-    
+
     // Process immediately on start
     this.processPendingReminders().catch(err => {
       logger.error('Error in initial reminder processing:', err);

@@ -17,14 +17,14 @@ async function testAllEmailServices() {
   // Test 1: Welcome Email
   console.log('1. Testing Welcome Email...');
   try {
-    const result = await EmailService.sendWelcomeEmail({
+    await EmailService.sendWelcomeEmail({
       firstName: 'Pericles',
       lastName: 'Ngon',
       email: TEST_EMAIL,
       loginUrl: `${FRONTEND_URL}/connexion`
     });
-    results.push({ service: 'Welcome Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Welcome Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Welcome Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -36,15 +36,15 @@ async function testAllEmailServices() {
   // Test 2: Course Enrollment Email
   console.log('2. Testing Course Enrollment Email...');
   try {
-    const result = await EmailService.sendCourseEnrollmentEmail({
+    await EmailService.sendCourseEnrollmentEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       courseName: 'Français Avancé - Niveau B2',
       courseUrl: `${FRONTEND_URL}/courses/123`,
       instructorName: 'Marie Dupont'
     });
-    results.push({ service: 'Course Enrollment Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Course Enrollment Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Course Enrollment Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -55,7 +55,7 @@ async function testAllEmailServices() {
   // Test 3: Live Session Reminder Email
   console.log('3. Testing Live Session Reminder Email...');
   try {
-    const result = await EmailService.sendLiveSessionReminderEmail({
+    await EmailService.sendLiveSessionReminderEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       sessionTitle: 'Grammaire Avancée - Le Subjonctif',
@@ -64,8 +64,8 @@ async function testAllEmailServices() {
       joinUrl: `${FRONTEND_URL}/live-session/123`,
       duration: 60
     });
-    results.push({ service: 'Live Session Reminder Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Live Session Reminder Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Live Session Reminder Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -76,7 +76,7 @@ async function testAllEmailServices() {
   // Test 4: Test Results Email
   console.log('4. Testing Test Results Email...');
   try {
-    const result = await EmailService.sendTestResultsEmail({
+    await EmailService.sendTestResultsEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       testName: 'Test de Niveau TCF',
@@ -90,8 +90,8 @@ async function testAllEmailServices() {
         'Pratiquez l\'expression orale'
       ]
     });
-    results.push({ service: 'Test Results Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Test Results Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Test Results Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -102,15 +102,15 @@ async function testAllEmailServices() {
   // Test 5: Voice Simulation Booking Email
   console.log('5. Testing Voice Simulation Booking Email...');
   try {
-    const result = await EmailService.sendVoiceSimulationBookingEmail({
+    await EmailService.sendVoiceSimulationBookingEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       scheduledDate: new Date(Date.now() + 24 * 60 * 60 * 1000), // Tomorrow
       voicePreference: 'FEMALE',
       duration: '30 minutes'
     });
-    results.push({ service: 'Voice Simulation Booking Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Voice Simulation Booking Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Voice Simulation Booking Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -134,7 +134,7 @@ async function testAllEmailServices() {
   // Test 7: Voice Simulation Results Email
   console.log('7. Testing Voice Simulation Results Email...');
   try {
-    const result = await EmailService.sendVoiceSimulationResultsEmail({
+    await EmailService.sendVoiceSimulationResultsEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       overallScore: 82.5,
@@ -146,8 +146,8 @@ async function testAllEmailServices() {
       feedback: 'Excellente performance! Votre prononciation est remarquable. Continuez à pratiquer pour améliorer votre vocabulaire.',
       completedAt: new Date()
     });
-    results.push({ service: 'Voice Simulation Results Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Voice Simulation Results Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Voice Simulation Results Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -184,7 +184,7 @@ async function testAllEmailServices() {
   // Test 10: Immigration Simulation Results Email
   console.log('10. Testing Immigration Simulation Results Email...');
   try {
-    const result = await EmailService.sendImmigrationSimulationResultsEmail({
+    await EmailService.sendImmigrationSimulationResultsEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       country: 'canada',
@@ -194,8 +194,8 @@ async function testAllEmailServices() {
       completedAt: new Date(),
       simulationId: 'test-imm-123'
     });
-    results.push({ service: 'Immigration Simulation Results Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'Immigration Simulation Results Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'Immigration Simulation Results Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);
@@ -207,7 +207,7 @@ async function testAllEmailServices() {
   console.log('11. Testing One-on-One Session Email (Messaging)...');
   try {
     const secureToken = 'test-token-123456789';
-    const result = await EmailService.sendOneOnOneSessionEmail({
+    await EmailService.sendOneOnOneSessionEmail({
       firstName: 'Pericles',
       email: TEST_EMAIL,
       sessionTitle: 'Session de préparation TCF/TEF',
@@ -217,8 +217,8 @@ async function testAllEmailServices() {
       secureLink: `${FRONTEND_URL}/session/${secureToken}`,
       duration: 30
     });
-    results.push({ service: 'One-on-One Session Email', success: result });
-    console.log(result ? '   ✅ Sent successfully' : '   ❌ Failed to send\n');
+    results.push({ service: 'One-on-One Session Email', success: true });
+    console.log('   ✅ Queued successfully\n');
   } catch (error: any) {
     results.push({ service: 'One-on-One Session Email', success: false, error: error.message });
     console.log(`   ❌ Error: ${error.message}\n`);

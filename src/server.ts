@@ -34,6 +34,7 @@ import pusherAuthRoutes from '@interfaces/http/routes/pusherAuth';
 import { adminRoutes } from '@interfaces/http/routes/admin';
 import { managerRoutes } from '@interfaces/http/routes/manager';
 import { postRoutes } from '@interfaces/http/routes/posts';
+import presenceRoutes from './interfaces/http/routes/presence';
 import { favoriteRoutes } from '@interfaces/http/routes/favorites';
 import searchRoutes from '@interfaces/http/routes/searchRoutes';
 import commentRoutes from '@interfaces/http/routes/commentRoutes';
@@ -88,10 +89,16 @@ app.use(helmet({
 }));
 
 // CORS configuration - Support multiple origins for production and development
+// Enhanced origin parsing to handle comma-separated strings from environment variables
+const parseOrigins = (origins: string | undefined): string[] => {
+  if (!origins) return [];
+  return origins.split(',').map(o => o.trim()).filter(Boolean);
+};
+
 const allowedOrigins = [
   'http://localhost:3000',  // Local development
-  config.corsOrigin,
-  process.env.FRONTEND_URL,  // Vercel frontend URL
+  ...parseOrigins(config.corsOrigin),
+  ...parseOrigins(process.env.FRONTEND_URL),
   process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,  // Vercel preview deployments
   process.env.NEXT_PUBLIC_VERCEL_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}` : null,  // Vercel production URL
 ].filter(Boolean) as string[];
@@ -107,13 +114,14 @@ app.use(cors({
     } else {
       // Log for debugging
       logger.warn('CORS blocked origin:', origin);
-      callback(null, true); // Allow all origins in production for now (can be restricted later)
+      callback(new Error('Not allowed by CORS'));
     }
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Device-Id', 'X-Lang', 'x-app-section']
 }));
+
 
 // Rate limiting - Different limits for different environments
 const limiter = rateLimit({
@@ -234,6 +242,7 @@ app.use('/api/user', userActivityRoutes);
 app.use('/api', moderationRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/pusher', pusherAuthRoutes);
+app.use('/api/presence', presenceRoutes);
 
 // Static file serving for uploads
 app.use('/uploads', express.static('uploads'));

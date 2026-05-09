@@ -1,7 +1,8 @@
-import { prisma } from '@infrastructure/prisma/connection';
-import { UserRole } from '@prisma/client';
-import { PasswordService } from '@shared/utils/password';
+import { prisma } from '@config/database';
+import { UserRole, UserStatus } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
+import { PasswordService } from '@shared/utils/password';
+import { PresenceService } from '../PresenceService';
 
 interface PaginationOptions {
     page: number;
@@ -10,7 +11,7 @@ interface PaginationOptions {
 
 interface UserFilters {
     search?: string;
-    role?: UserRole;
+    role?: UserRole | UserRole[]; // Allow single role or array of roles to match AdminService
     status?: string;
     subscription?: string;
 }
@@ -29,7 +30,10 @@ export class UserManagementService {
         const { page, limit } = pagination;
         const skip = (page - 1) * limit;
 
-        const where: any = {};
+        console.log('🔍 UserManagementService.getAllUsers called:', { pagination, filters });
+
+        try {
+            const where: any = {};
 
         if (filters.search) {
             where.OR = [
@@ -39,7 +43,8 @@ export class UserManagementService {
             ];
         }
 
-        if (filters.role && (filters.role as string) !== 'all') {
+        if (filters.role && !Array.isArray(filters.role) && (filters.role as string) !== 'all') {
+            // Handle single role
             const roleMap: { [key: string]: string } = {
                 'USER': 'STUDENT',
                 'STUDENT': 'STUDENT',
@@ -49,6 +54,17 @@ export class UserManagementService {
             };
             const mappedRole = roleMap[filters.role] || filters.role;
             where.role = mappedRole;
+        } else if (filters.role && Array.isArray(filters.role)) {
+            // Handle multiple roles
+            const roleMap: { [key: string]: string } = {
+                'USER': 'STUDENT',
+                'STUDENT': 'STUDENT',
+                'ADMIN': 'ADMIN',
+                'JUNIOR_MANAGER': 'JUNIOR_MANAGER',
+                'SENIOR_MANAGER': 'SENIOR_MANAGER'
+            };
+            const mappedRoles = filters.role.map(role => roleMap[role] || role);
+            where.role = { in: mappedRoles };
         }
 
         if (filters.status && filters.status !== 'all') {
@@ -78,7 +94,10 @@ export class UserManagementService {
                     _count: {
                         select: {
                             courseEnrollments: true,
-                            testAttempts: true
+                            testAttempts: true,
+                            createdCourses: true,
+                            createdTests: true,
+                            createdLiveSessions: true
                         }
                     }
                 }
@@ -86,8 +105,47 @@ export class UserManagementService {
             prisma.user.count({ where })
         ]);
 
+        console.log('🔍 Users query result:', { userCount: users.length, total });
+
+        // Enhance users with PresenceService-based online status and admin metrics
+        const presenceService = new PresenceService();
+        const enhancedUsers = await Promise.all(
+            users.map(async (user) => {
+                // Check real-time online status using PresenceService
+                const isOnline = await presenceService.isUserOnline(user.id);
+                
+                // Get additional metrics for admins/managers
+                let additionalMetrics = {};
+                if (user.role === 'ADMIN' || user.role === 'SENIOR_MANAGER' || user.role === 'JUNIOR_MANAGER') {
+                    // Get TCF/TEF simulations count
+                    const tcfTefCount = await prisma.simulation.count({
+                        where: { userId: user.id }
+                    });
+                    
+                    // Get 1-on-1 sessions count
+                    const oneOnOneCount = await prisma.liveSession.count({
+                        where: { 
+                            createdById: user.id,
+                            isOneOnOne: true
+                        }
+                    });
+                    
+                    additionalMetrics = {
+                        tcfTefSimulations: tcfTefCount,
+                        oneOnOneSessions: oneOnOneCount
+                    };
+                }
+                
+                return {
+                    ...user,
+                    ...additionalMetrics,
+                    isOnline
+                };
+            })
+        );
+
         return {
-            users,
+            users: enhancedUsers,
             pagination: {
                 page,
                 limit,
@@ -95,6 +153,160 @@ export class UserManagementService {
                 totalPages: Math.ceil(total / limit)
             }
         };
+        } catch (error) {
+            console.error('❌ UserManagementService.getAllUsers error:', error);
+            throw error;
+        }
+    }
+
+    /**
+     * Get a single user by ID
+     */
+    static async getUserById(userId: string) {
+        try {
+            const user = await prisma.user.findUnique({
+                where: { id: userId },
+                select: {
+                    id: true,
+                    firstName: true,
+                    lastName: true,
+                    email: true,
+                    role: true,
+                    status: true,
+                    subscriptionTier: true,
+                    createdAt: true,
+                    lastLoginAt: true,
+                    phone: true,
+                    dateOfBirth: true,
+                    country: true,
+                    city: true,
+                    bio: true
+                }
+            });
+
+            if (!user) {
+                throw new Error('User not found');
+            }
+
+            return user;
+        } catch (error) {
+            console.error('❌ UserManagementService.getUserById error:', error);
+            throw error;
+        }
+    }
+
+    /**
+     * Get tutors with comprehensive statistics for admin table
+     */
+    static async getTutors(pagination: PaginationOptions, filters: UserFilters) {
+        const { page, limit } = pagination;
+        const skip = (page - 1) * limit;
+
+        console.log('🔍 UserManagementService.getTutors called:', { pagination, filters });
+
+        try {
+            const where: any = {
+                role: {
+                    in: [UserRole.JUNIOR_MANAGER, UserRole.SENIOR_MANAGER]
+                }
+            };
+
+            if (filters.search) {
+                where.OR = [
+                    { firstName: { contains: filters.search, mode: 'insensitive' } },
+                    { lastName: { contains: filters.search, mode: 'insensitive' } },
+                    { email: { contains: filters.search, mode: 'insensitive' } }
+                ];
+            }
+
+            const [tutors, total] = await Promise.all([
+                prisma.user.findMany({
+                    where,
+                    skip,
+                    take: limit,
+                    orderBy: { createdAt: 'desc' },
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                        role: true,
+                        status: true,
+                        createdAt: true,
+                        lastLoginAt: true,
+                        _count: {
+                            select: {
+                                createdCourses: true,
+                                createdTests: true,
+                                createdLiveSessions: true,
+                                posts: true
+                            }
+                        }
+                    }
+                }),
+                prisma.user.count({ where })
+            ]);
+
+            // Enhance with additional tutor statistics
+            const presenceService = new PresenceService();
+            const enhancedTutors = await Promise.all(
+                tutors.map(async (tutor) => {
+                    // Get one-on-one sessions count
+                    const oneOnOneSessions = await prisma.liveSessionParticipant.count({
+                        where: {
+                            liveSession: {
+                                createdById: tutor.id,
+                                maxParticipants: 2 // One-on-one sessions
+                            }
+                        }
+                    });
+
+                    // Get marketplace completed requests (reviews proxy)
+                    const completedRequests = await prisma.marketplaceRequest.count({
+                        where: {
+                            tutorId: tutor.id,
+                            status: 'COMPLETED'
+                        }
+                    });
+
+                    // Get TCF/TEF simulations created by this tutor
+                    const tcfTefSimulations = await prisma.test.count({
+                        where: {
+                            createdById: tutor.id,
+                            category: 'TCF_TEF',
+                            status: 'PUBLISHED' // Only count published simulations
+                        }
+                    });
+
+                    // Check real-time online status using PresenceService
+                    const isOnline = await presenceService.isUserOnline(tutor.id);
+
+                    return {
+                        ...tutor,
+                        oneOnOneSessions,
+                        completedRequests,
+                        tcfTefSimulations,
+                        isOnline,
+                        reputationScore: Math.min(5, 1 + (completedRequests * 0.1)) // Simple reputation calculation
+                    };
+                })
+            );
+
+            console.log('🔍 Tutors query result:', { tutorCount: enhancedTutors.length, total });
+
+            return {
+                tutors: enhancedTutors,
+                pagination: {
+                    page,
+                    limit,
+                    total,
+                    totalPages: Math.ceil(total / limit)
+                }
+            };
+        } catch (error) {
+            console.error('❌ UserManagementService.getTutors error:', error);
+            throw error;
+        }
     }
 
     /**
@@ -135,7 +347,37 @@ export class UserManagementService {
             orderBy: { createdAt: 'desc' }
         });
 
-        return managers;
+        // Enhance with additional tutor statistics
+        const enhancedManagers = await Promise.all(
+            managers.map(async (manager) => {
+                // Get one-on-one sessions count
+                const oneOnOneSessions = await prisma.liveSessionParticipant.count({
+                    where: {
+                        liveSession: {
+                            createdById: manager.id,
+                            maxParticipants: 2 // One-on-one sessions
+                        }
+                    }
+                });
+
+                // Get marketplace completed requests (reviews proxy)
+                const completedRequests = await prisma.marketplaceRequest.count({
+                    where: {
+                        tutorId: manager.id,
+                        status: 'COMPLETED'
+                    }
+                });
+
+                return {
+                    ...manager,
+                    oneOnOneSessions,
+                    completedRequests,
+                    reputationScore: Math.min(5, 1 + (completedRequests * 0.1)) // Simple reputation calculation
+                };
+            })
+        );
+
+        return enhancedManagers;
     }
 
     /**

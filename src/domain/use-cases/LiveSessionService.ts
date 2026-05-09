@@ -8,6 +8,7 @@ import {
 import { UserRole, SubscriptionTier, LiveSessionStatus } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
 import { AgoraService } from './AgoraService';
+import { cacheService } from './CacheService';
 import {
   CreateLiveSessionRequest,
   LiveSessionWithDetails,
@@ -101,13 +102,22 @@ export class LiveSessionService {
   }
 
   /**
-   * Get live session by ID
+   * Get live session by ID with Redis caching
    */
   static async getLiveSessionById(
     sessionId: string, 
     userId?: string
   ): Promise<LiveSessionWithDetails> {
     try {
+      const cacheKey = `live_session:${sessionId}`;
+      
+      // Check cache first (60 second TTL for live sessions)
+      const cached = await cacheService.get<LiveSessionWithDetails>(cacheKey);
+      if (cached) {
+        logger.debug('Live session cache hit', { sessionId });
+        return cached;
+      }
+      
       const liveSession = await prisma.liveSession.findUnique({
         where: { id: sessionId },
         include: {
@@ -166,6 +176,10 @@ export class LiveSessionService {
         isRegistered: userId ? liveSession.participants.some(p => p.userId === userId) : false,
         isFavorited: false // Will be calculated separately if needed
       };
+
+      // Cache for 60 seconds (live sessions change frequently)
+      await cacheService.set(cacheKey, sessionWithDetails, 60);
+      logger.debug('Live session cached', { sessionId });
 
       return sessionWithDetails;
     } catch (error) {
@@ -776,6 +790,10 @@ export class LiveSessionService {
 
       logger.info('Live session updated', { sessionId, updatedBy: userId });
 
+      // Invalidate cache
+      await cacheService.delete(`live_session:${sessionId}`);
+      logger.debug('Live session cache invalidated', { sessionId });
+
       return {
         ...updated,
         createdBy: session.createdBy,
@@ -816,6 +834,10 @@ export class LiveSessionService {
       await prisma.liveSession.delete({
         where: { id: sessionId }
       });
+
+      // Invalidate cache
+      await cacheService.delete(`live_session:${sessionId}`);
+      logger.debug('Live session cache invalidated on delete', { sessionId });
 
       logger.info('Live session deleted', { sessionId, deletedBy: userId });
     } catch (error) {

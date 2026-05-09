@@ -1174,6 +1174,11 @@ export class MessagingService {
     try {
       this.onlineUsers.set(userId, socketId);
 
+      // Store online status in Redis with 5-minute TTL
+      if (this.messageCache) {
+        await this.messageCache.setex(`user:${userId}:online`, 300, "true");
+      }
+
       // Broadcast presence update
       this.io.emit('presence:online', { userId, timestamp: new Date() });
 
@@ -1193,6 +1198,11 @@ export class MessagingService {
     try {
       this.onlineUsers.delete(userId);
 
+      // Remove online status from Redis
+      if (this.messageCache) {
+        await this.messageCache.del(`user:${userId}:online`);
+      }
+
       // Broadcast presence update
       this.io.emit('presence:offline', { userId, timestamp: new Date() });
 
@@ -1211,6 +1221,33 @@ export class MessagingService {
       logger.info('Expired sessions cleaned up');
     } catch (error) {
       logger.error('Failed to cleanup expired sessions', { error });
+    }
+  }
+
+  /**
+   * Get online status for multiple users from Redis
+   */
+  async getUsersOnlineStatus(userIds: string[]): Promise<Map<string, boolean>> {
+    const onlineStatusMap = new Map<string, boolean>();
+    
+    if (!this.messageCache || userIds.length === 0) {
+      return onlineStatusMap;
+    }
+
+    try {
+      // Get all online statuses in one batch
+      const onlineKeys = userIds.map(userId => `user:${userId}:online`);
+      const onlineStatuses = await this.messageCache.mget(onlineKeys);
+      
+      // Map results to user IDs
+      userIds.forEach((userId, index) => {
+        onlineStatusMap.set(userId, onlineStatuses[index] === "true");
+      });
+      
+      return onlineStatusMap;
+    } catch (error) {
+      logger.error('Failed to get users online status from Redis', { error, userIds });
+      return onlineStatusMap;
     }
   }
 

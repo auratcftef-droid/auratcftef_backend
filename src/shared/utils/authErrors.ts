@@ -123,8 +123,10 @@ export function getAuthError(code: AuthErrorCode, lang: AuthLang = 'fr'): string
  * Detect language from Express request Accept-Language header.
  * Returns 'en' if header starts with 'en', otherwise defaults to 'fr'.
  */
-export function detectLang(acceptLanguage?: string): AuthLang {
+export function detectLang(acceptLanguage?: string, xLang?: string): AuthLang {
+    if (xLang === 'en' || xLang === 'fr') return xLang;
     if (!acceptLanguage) return 'fr';
     const primary = acceptLanguage.split(',')[0]?.trim().toLowerCase() ?? '';
     return primary.startsWith('en') ? 'en' : 'fr';
 }
+

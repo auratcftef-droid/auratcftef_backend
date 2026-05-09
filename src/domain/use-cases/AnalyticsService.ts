@@ -7,6 +7,7 @@ import {
 } from '@shared/types';
 import { UserRole, SubscriptionTier } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
+import { cacheService } from '@domain/use-cases/CacheService';
 
 export class AnalyticsService {
   /**
@@ -18,6 +19,10 @@ export class AnalyticsService {
       if (![UserRole.ADMIN, UserRole.SENIOR_MANAGER, UserRole.JUNIOR_MANAGER].includes(userRole as any)) {
         throw new AuthorizationError('Access denied. Manager role required.');
       }
+
+      const cacheKey = `analytics:dashboard:${userRole}`;
+      const cached = await cacheService.get<AnalyticsData>(cacheKey);
+      if (cached) return cached;
 
       const [
         totalUsers,
@@ -92,6 +97,8 @@ export class AnalyticsService {
 
       logger.info('Dashboard analytics retrieved', { userRole });
 
+      // Short TTL to reduce admin dashboard load spikes
+      await cacheService.set(cacheKey, analytics, 60_000);
       return analytics;
     } catch (error) {
       logger.error('Failed to get dashboard analytics', { userRole, error });

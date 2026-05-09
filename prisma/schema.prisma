@@ -37,6 +37,13 @@ model User {
   monthlyXP                    Int                      @default(0)
   totalXP                      Int                      @default(0)
   weeklyXP                     Int                      @default(0)
+  monthlyImmSims               Int                      @default(0)
+  monthlyLiveSessions          Int                      @default(0)
+  monthlyResetDate             DateTime?
+  monthlyTcfTefSims            Int                      @default(0)
+  monthlyTests                 Int                      @default(0)
+  monthlyVoiceSims             Int                      @default(0)
+  usedFreeTrial                Boolean                  @default(false)
   comments                     Comment[]                @relation("UserComments")
   courseEnrollments            CourseEnrollment[]
   createdCourses               Course[]                 @relation("CourseCreator")
@@ -58,16 +65,6 @@ model User {
   humanReviews                 AIFeedback[]             @relation("HumanReviewer")
   chatSessions                 ChatSession[]            @relation("UserChatSessions")
   invitedToLiveSessions        LiveSession[]            @relation("InvitedToLiveSession")
-  
-  // Subscription Usage & Tracking
-  usedFreeTrial                Boolean                  @default(false)
-  monthlyVoiceSims             Int                      @default(0)
-  monthlyImmSims               Int                      @default(0)
-  monthlyTcfTefSims            Int                      @default(0)
-  monthlyTests                 Int                      @default(0)
-  monthlyLiveSessions          Int                      @default(0)
-  monthlyResetDate             DateTime?
-
   dailyGoals                   UserDailyGoal[]          @relation("UserDailyGoals")
   marketplaceRequestsAsStudent MarketplaceRequest[]     @relation("StudentRequests")
   marketplaceRequestsAsTutor   MarketplaceRequest[]     @relation("TutorRequests")
@@ -116,18 +113,15 @@ model RefreshToken {
   userId            String
   expiresAt         DateTime
   createdAt         DateTime  @default(now())
-  // Device session tracking (anti-sharing enforcement)
-  deviceId          String?   // Unique fingerprint per device/browser
-  userAgent         String?   // Browser/app user-agent string
-  deviceType        String?   // 'MOBILE' | 'DESKTOP' | 'TABLET' | 'OTHER'
-  // Activity tracking
-  lastUsedAt        DateTime? // Updated on every token refresh — used for 30-min inactivity check
-  lastActivityRoute String?   // Last page/route visited — stored on logout for resume-session UX
-
+  deviceId          String?
+  deviceType        String?
+  lastActivityRoute String?
+  lastUsedAt        DateTime?
+  userAgent         String?
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])            // Fast device count queries per user
-  @@index([userId, deviceId])  // Fast lookup for "does this device already have a session?"
+  @@index([userId])
+  @@index([userId, deviceId])
   @@map("refresh_tokens")
 }
 
@@ -159,7 +153,6 @@ model Subscription {
   startDate            DateTime
   endDate              DateTime?
   autoRenew            Boolean            @default(true)
-  isFreeTrial          Boolean            @default(false)
   paymentMethod        String?
   billingCycle         String             @default("monthly")
   stripeSubscriptionId String?            @unique
@@ -168,6 +161,7 @@ model Subscription {
   currentPeriodEnd     DateTime?
   createdAt            DateTime           @default(now())
   updatedAt            DateTime           @updatedAt
+  isFreeTrial          Boolean            @default(false)
   user                 User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("subscriptions")
@@ -192,12 +186,12 @@ model SubscriptionPlan {
   updatedAt       DateTime         @updatedAt
   maxCourses      Int?
   maxLiveSessions Int?
-  maxSimulations  Int? // Kept for backwards compatibility
-  maxVoiceSims    Int? // New specific counters
-  maxImmSims      Int?
-  maxTcfTefSims   Int?
+  maxSimulations  Int?
   maxTests        Int?
   stripePriceId   String?
+  maxImmSims      Int?
+  maxTcfTefSims   Int?
+  maxVoiceSims    Int?
 
   @@unique([tier, billingCycle])
   @@index([isActive, sortOrder])
@@ -337,8 +331,8 @@ model TestQuestion {
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   fileUrl        String?
-  answers        TestQuestionAnswer[]
   passage        String?
+  answers        TestQuestionAnswer[]
   test           Test                 @relation(fields: [testId], references: [id], onDelete: Cascade)
 
   @@map("test_questions")
@@ -750,7 +744,6 @@ model ImmigrationSimulation {
   userId                  String
   country                 String
   immigrationType         String
-  immigrationSubType      String?             // e.g., campus_france, caq_quebec, vls_belgique
   level                   String
   personalInfo            String
   questions               String
@@ -763,14 +756,14 @@ model ImmigrationSimulation {
   startedAt               DateTime?
   completedAt             DateTime?
   status                  String
-  // VAPI alignment fields — match VoiceSimulation model pattern
-  vapiSessionId           String?             // Real VAPI call ID (UUID from VAPI SDK)
-  voicePreference         String?             // Agent voice ID selected by student
-  scheduledDate           DateTime?           // When the simulation is booked for
-  agentDifficulty         String?             @default("standard") // lenient | standard | strict
   aiEvaluationCompletedAt DateTime?
   aiEvaluationStartedAt   DateTime?
   aiEvaluationStatus      AIEvaluationStatus? @default(PENDING)
+  agentDifficulty         String?             @default("standard")
+  immigrationSubType      String?
+  scheduledDate           DateTime?
+  vapiSessionId           String?
+  voicePreference         String?
 
   @@index([userId, status])
   @@index([userId, createdAt])
@@ -1163,8 +1156,6 @@ model VapiCall {
   userId            String?
   voiceSimulationId String?
   callId            String    @unique
-  vapi_assistant_id String?
-  type              String?
   status            String
   startedAt         DateTime  @default(now())
   endedAt           DateTime?
@@ -1174,6 +1165,8 @@ model VapiCall {
   metadata          Json?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
+  type              String?
+  vapi_assistant_id String?
 
   @@index([userId, createdAt])
   @@index([callId])
@@ -1201,11 +1194,11 @@ model VapiActiveSession {
   startedAt          DateTime  @default(now())
   expiresAt          DateTime?
   metadata           Json?
-  conversation_state Json?
-  question_state     Json?
-  vapi_assistant_id  String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+  question_state     Json?
+  vapi_assistant_id  String?
+  conversation_state Json?
 
   @@index([userId, status])
   @@index([callId])
@@ -1230,9 +1223,9 @@ model UserStatistics {
   achievementsUnlocked Int       @default(0)
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
+  achievementsCount    Int       @default(0)
   coursesCompleted     Int       @default(0)
   simulationsUsed      Int       @default(0)
-  achievementsCount    Int       @default(0)
   strongAreas          String[]  @default([])
   weakAreas            String[]  @default([])
 
@@ -1245,14 +1238,59 @@ model XPTransaction {
   userId      String
   amount      Int
   source      String
-  sourceId    String?
   description String?
   metadata    Json?
   createdAt   DateTime @default(now())
+  sourceId    String?
   user        User     @relation("UserXPTransactions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@map("xp_transactions")
+}
+
+model moderation_logs {
+  id          String   @id
+  reportId    String?
+  moderatorId String
+  action      String
+  reason      String?
+  entityType  String?
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([moderatorId, createdAt])
+}
+
+model reports {
+  id             String       @id
+  reporterId     String
+  targetType     ReportType
+  targetId       String
+  reason         String
+  description    String?
+  status         ReportStatus @default(PENDING)
+  moderatorId    String?
+  moderatorNotes String?
+  resolvedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+model vapi_prompt_configs {
+  id           String   @id
+  slug         String   @unique
+  title        String
+  description  String?
+  systemPrompt String
+  firstMessage String?
+  tools        Json?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime
 }
 
 enum UserRole {
@@ -1466,4 +1504,17 @@ enum AIEvaluationStatus {
   IN_PROGRESS
   COMPLETED
   FAILED
+}
+
+enum ReportStatus {
+  PENDING
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
+}
+
+enum ReportType {
+  POST
+  COMMENT
+  USER
 }

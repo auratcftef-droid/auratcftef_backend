@@ -274,7 +274,8 @@ export class ContentManagementService {
             id: true,
             firstName: true,
             lastName: true,
-            role: true
+            role: true,
+            profilePicture: true
           }
         }
       }
@@ -480,7 +481,8 @@ export class ContentManagementService {
               id: true,
               firstName: true,
               lastName: true,
-              role: true
+              role: true,
+              profilePicture: true
             }
           }
         }
@@ -556,7 +558,8 @@ export class ContentManagementService {
             id: true,
             firstName: true,
             lastName: true,
-            role: true
+            role: true,
+            profilePicture: true
           }
         }
       }
@@ -611,7 +614,8 @@ export class ContentManagementService {
             id: true,
             firstName: true,
             lastName: true,
-            role: true
+            role: true,
+            profilePicture: true
           }
         }
       }
@@ -768,7 +772,8 @@ export class ContentManagementService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                role: true
+                role: true,
+                profilePicture: true
               }
             }
           },
@@ -915,7 +920,8 @@ export class ContentManagementService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                role: true
+                role: true,
+                profilePicture: true
               }
             }
           },
@@ -1011,7 +1017,8 @@ export class ContentManagementService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                role: true
+                role: true,
+                profilePicture: true
               }
             }
           },
@@ -1025,7 +1032,8 @@ export class ContentManagementService {
                 id: true,
                 firstName: true,
                 lastName: true,
-                role: true
+                role: true,
+                profilePicture: true
               }
             }
           },
@@ -1155,7 +1163,9 @@ export class ContentManagementService {
           // Add unified fields
           levels: allLevels,
           subscriptions: subscriptionsFrench, // Return French names for frontend
-          lessons_data: course.lessons_data
+          lessons_data: course.lessons_data,
+          enrollmentCount: (course as any).subscriptions?.length || 0,
+          completionRate: (course as any).completionRate || 0
         };
       });
 
@@ -1302,7 +1312,8 @@ export class ContentManagementService {
           createdBy: test.createdBy,
           createdAt: test.createdAt,
           updatedAt: test.updatedAt,
-          // Add unified fields (like courses)
+          enrollmentCount: (test as any).attempts?.length || 0,
+          completionRate: (test as any).completionRate || 0,
           levels: allLevels,
           subscriptions: subscriptionsFrench // Return French names for frontend
         };
@@ -1353,7 +1364,8 @@ export class ContentManagementService {
               id: true,
               firstName: true,
               lastName: true,
-              role: true
+              role: true,
+              profilePicture: true
             }
           }
         }
@@ -1422,7 +1434,8 @@ export class ContentManagementService {
               id: true,
               firstName: true,
               lastName: true,
-              role: true
+              role: true,
+              profilePicture: true
             }
           }
         }

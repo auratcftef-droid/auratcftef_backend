@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { LiveSessionController } from '@interfaces/http/controllers/liveSessionController';
 import { validate, validateParams, commonSchemas } from '@interfaces/http/middleware/validation';
-import { authenticate, requireManager, optionalAuthenticate } from '@interfaces/http/middleware/auth';
+import { authenticate, requireManager, optionalAuthenticate, requireStudentSection } from '@interfaces/http/middleware/auth';
 import { requireQuota } from '@interfaces/http/middleware/requirePlan';
 import Joi from 'joi';
 
@@ -58,7 +58,7 @@ router.get('/created', authenticate, requireManager, LiveSessionController.getUs
  * @desc    Get user's registered sessions
  * @access  Private
  */
-router.get('/registered', authenticate, LiveSessionController.getUserRegisteredSessions);
+router.get('/registered', authenticate, requireStudentSection, LiveSessionController.getUserRegisteredSessions);
 
 /**
  * @route   GET /api/live-sessions/upcoming
@@ -99,6 +99,7 @@ router.get('/:sessionId',
  */
 router.post('/:sessionId/register',
   authenticate,
+  requireStudentSection,
   validateParams({ sessionId: commonSchemas.id }),
   LiveSessionController.registerForSession
 );
@@ -110,6 +111,7 @@ router.post('/:sessionId/register',
  */
 router.post('/:sessionId/join',
   authenticate,
+  requireStudentSection,
   requireQuota('LIVE_SESSION'),
   validateParams({ sessionId: commonSchemas.id }),
   LiveSessionController.registerForSession
@@ -122,6 +124,7 @@ router.post('/:sessionId/join',
  */
 router.delete('/:sessionId/register',
   authenticate,
+  requireStudentSection,
   validateParams({ sessionId: commonSchemas.id }),
   LiveSessionController.unregisterFromSession
 );
@@ -133,6 +136,7 @@ router.delete('/:sessionId/register',
  */
 router.post('/:sessionId/leave',
   authenticate,
+  requireStudentSection,
   validateParams({ sessionId: commonSchemas.id }),
   LiveSessionController.unregisterFromSession
 );
@@ -188,6 +192,7 @@ router.put('/:sessionId/status',
  */
 router.post('/reminder',
   authenticate,
+  requireStudentSection,
   validate(Joi.object({
     sessionId: commonSchemas.id.required(),
     reminderTime: Joi.string().valid('5min', '10min').required()

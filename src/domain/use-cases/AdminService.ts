@@ -2,6 +2,7 @@ import { UserManagementService } from './admin/UserManagementService';
 import { PlatformAnalyticsService } from './admin/PlatformAnalyticsService';
 import { SystemConfigurationService } from './admin/SystemConfigurationService';
 import { UserRole } from '@prisma/client';
+import { logger } from '@shared/utils/logger';
 
 interface PaginationOptions {
   page: number;
@@ -10,7 +11,7 @@ interface PaginationOptions {
 
 interface UserFilters {
   search?: string;
-  role?: UserRole;
+  role?: UserRole | UserRole[]; // Allow single role or array of roles
   status?: string;
   subscription?: string;
 }
@@ -26,6 +27,46 @@ interface ManagerFilters {
  * This ensures backwards compatibility with existing controllers.
  */
 export class AdminService {
+  static async updateUserStatus(userId: string, status: string) {
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      // Update user status
+      const updatedUser = await prisma.user.update({
+        where: { id: userId },
+        data: { status },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          role: true,
+          status: true,
+          lastLoginAt: true,
+          createdAt: true
+        }
+      });
+
+      // If user is being suspended, invalidate all their sessions
+      if (status === 'SUSPENDED') {
+        await prisma.session.deleteMany({
+          where: { userId }
+        });
+        
+        logger.warn('User suspended and sessions invalidated', {
+          userId,
+          email: updatedUser.email,
+          role: updatedUser.role
+        });
+      }
+
+      return updatedUser;
+    } finally {
+      await prisma.$disconnect();
+    }
+  }
+
   // --- Analytics & Dashboard ---
   static async getDashboardData(timeframe: string, metrics?: string) {
     return PlatformAnalyticsService.getDashboardData(timeframe, metrics);
@@ -75,6 +116,10 @@ export class AdminService {
     return PlatformAnalyticsService.getStatistics();
   }
 
+  static async getTeachingAnalytics(period: string = '7d') {
+    return PlatformAnalyticsService.getTeachingAnalytics(period);
+  }
+
   static async calculateSuccessRate(startDate: Date) {
     return PlatformAnalyticsService.calculateSuccessRate(startDate);
   }
@@ -94,6 +139,14 @@ export class AdminService {
   // --- User & Manager Management ---
   static async getAllUsers(pagination: PaginationOptions, filters: UserFilters) {
     return UserManagementService.getAllUsers(pagination, filters);
+  }
+
+  static async getTutors(pagination: PaginationOptions, filters: UserFilters) {
+    return UserManagementService.getTutors(pagination, filters);
+  }
+
+  static async getUserById(userId: string) {
+    return UserManagementService.getUserById(userId);
   }
 
   static async getManagers(filters: ManagerFilters) {

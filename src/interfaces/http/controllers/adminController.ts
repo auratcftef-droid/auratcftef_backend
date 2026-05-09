@@ -81,13 +81,19 @@ export class AdminController {
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const search = req.query.search as string;
-    const role = req.query.role as UserRole;
+    const roles = req.query.role as string | string[]; // Handle single or multiple roles
     const status = req.query.status as string;
     const subscription = req.query.subscription as string;
 
+    // Convert single role to array if needed and validate roles
+    const roleArray = Array.isArray(roles) ? roles : (roles ? [roles] : undefined);
+    const validRoles = roleArray?.filter(role => 
+      ['STUDENT', 'ADMIN', 'JUNIOR_MANAGER', 'SENIOR_MANAGER'].includes(role)
+    ) as UserRole[] | undefined;
+
     const filters = {
       search,
-      role,
+      role: validRoles, // Pass validated array instead of single role
       status,
       subscription
     };
@@ -102,6 +108,368 @@ export class AdminController {
     };
 
     res.status(200).json(response);
+  });
+
+  /**
+   * Get a single user by ID (Admin only)
+   */
+  static getUserById = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    const user = await AdminService.getUserById(userId);
+
+    const response: ApiResponse = {
+      success: true,
+      data: user,
+      message: 'User retrieved successfully'
+    };
+
+    res.status(200).json(response);
+  });
+
+  /**
+   * Get user's monthly live attendance data
+   */
+  static getUserLiveAttendanceMonthly = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    // Get real attendance data from database
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      // Get attendance records for the last 6 months
+      const sixMonthsAgo = new Date();
+      sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+
+      const attendanceRecords = await prisma.$queryRaw`
+        SELECT 
+          DATE_TRUNC('month', ls.date) as month,
+          COUNT(*) as total_sessions,
+          COUNT(CASE WHEN lsp.attended = true THEN 1 END) as attended_sessions,
+          COUNT(CASE WHEN lsp.attended = false THEN 1 END) as missed_sessions
+        FROM "live_session_participants" lsp
+        JOIN "live_sessions" ls ON lsp."liveSessionId" = ls.id
+        WHERE lsp."userId" = ${userId} 
+        AND ls.date >= ${sixMonthsAgo}
+        GROUP BY DATE_TRUNC('month', ls.date)
+        ORDER BY month DESC
+        LIMIT 6
+      ` as Array<{
+        month: Date;
+        total_sessions: bigint;
+        attended_sessions: bigint;
+        missed_sessions: bigint;
+      }>;
+
+      const attendanceData = attendanceRecords.map(record => {
+        const total = Number(record.total_sessions);
+        const attended = Number(record.attended_sessions);
+        const attendanceRate = total > 0 ? Math.round((attended / total) * 100) : 0;
+        
+        return {
+          month: new Date(record.month).toLocaleDateString('en-US', { month: 'short' }),
+          totalSessions: total,
+          attendedSessions: attended,
+          missedSessions: Number(record.missed_sessions),
+          attendanceRate
+        };
+      });
+
+      const response: ApiResponse = {
+        success: true,
+        data: attendanceData,
+        message: 'User monthly attendance data retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Get user's live attendance sessions
+   */
+  static getUserLiveAttendanceSessions = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    // Get real session data from database
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      const sessions = await prisma.$queryRaw`
+        SELECT 
+          ls.id as "sessionId",
+          ls.title as "sessionTitle",
+          ls.instructor as "instructorName",
+          ls.date as "scheduledTime",
+          ls.duration,
+          lsp.attended,
+          lsp."joinedAt" as "joinTime",
+          lsp."leftAt" as "leaveTime",
+          CASE 
+            WHEN lsp."leftAt" IS NOT NULL AND lsp."joinedAt" IS NOT NULL 
+            THEN EXTRACT(EPOCH FROM (lsp."leftAt" - lsp."joinedAt"))/60 
+            ELSE NULL 
+          END as "attendanceDuration",
+          'Live Session' as "courseName",
+          ls.title as "courseTitle"
+        FROM "live_session_participants" lsp
+        JOIN "live_sessions" ls ON lsp."liveSessionId" = ls.id
+        WHERE lsp."userId" = ${userId}
+        ORDER BY ls.date DESC
+        LIMIT 20
+      ` as Array<{
+        sessionId: string;
+        sessionTitle: string;
+        courseName: string;
+        courseTitle: string;
+        scheduledTime: Date;
+        duration: number;
+        attended: boolean;
+        instructorName: string;
+        joinTime?: Date;
+        leaveTime?: Date;
+        attendanceDuration?: number;
+      }>;
+
+      const response: ApiResponse = {
+        success: true,
+        data: sessions,
+        message: 'User live attendance sessions retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Get user's subscription information
+   */
+  static getUserSubscription = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    // Get real subscription data from database
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      const subscription = await prisma.subscription.findFirst({
+        where: { userId },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (!subscription) {
+        const response: ApiResponse = {
+          success: true,
+          data: null,
+          message: 'No subscription found for this user'
+        };
+        res.status(200).json(response);
+        return;
+      }
+
+      const subscriptionData = {
+        plan: subscription.tier,
+        status: subscription.status,
+        nextBillingDate: subscription.currentPeriodEnd,
+        lastPaymentDate: subscription.currentPeriodStart,
+        amount: 0, // Amount is in SubscriptionPlan table
+        currency: 'CFA',
+        billingCycle: subscription.billingCycle,
+        autoRenew: subscription.autoRenew,
+        endDate: subscription.endDate
+      };
+
+      const response: ApiResponse = {
+        success: true,
+        data: subscriptionData,
+        message: 'User subscription information retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Get user's payment history
+   */
+  static getUserPayments = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    // Get real payment data from database
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      const payments = await prisma.payment.findMany({
+        where: { userId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true
+            }
+          }
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50 // Limit to last 50 payments
+      });
+
+      const paymentData = payments.map(payment => ({
+        id: payment.id,
+        amount: payment.amount,
+        currency: payment.currency,
+        status: payment.status,
+        paymentMethod: payment.paymentMethod,
+        createdAt: payment.createdAt,
+        description: payment.type || 'Payment',
+        invoiceId: payment.transactionId
+      }));
+
+      const response: ApiResponse = {
+        success: true,
+        data: paymentData,
+        message: 'User payment history retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Get user statistics
+   */
+  static getUserStats = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+
+    // Get real user statistics from database
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      // Get test attempts count
+      const testAttempts = await prisma.testAttempt.count({
+        where: { userId }
+      });
+
+      // Get voice simulations count
+      const voiceSimulations = await prisma.voiceSimulation.count({
+        where: { userId }
+      });
+
+      // Get immigration simulations count
+      const immigrationSimulations = await prisma.immigrationSimulation.count({
+        where: { userId }
+      });
+
+      // Get completed courses count (status is a string, not enum)
+      const completedCourses = await prisma.courseEnrollment.count({
+        where: { 
+          userId,
+          status: 'COMPLETED'
+        }
+      });
+
+      // Get TCF/TEF test attempts (looking for tests with TCF/TEF in title or type)
+      const tcfTefAttempts = await prisma.testAttempt.count({
+        where: { 
+          userId,
+          test: {
+            OR: [
+              {
+                title: {
+                  contains: 'TCF',
+                  mode: 'insensitive'
+                }
+              },
+              {
+                title: {
+                  contains: 'TEF',
+                  mode: 'insensitive'
+                }
+              }
+            ]
+          }
+        }
+      });
+
+      const statsData = {
+        testsCompleted: testAttempts,
+        voiceSimulationsCompleted: voiceSimulations,
+        immigrationSimulationsCompleted: immigrationSimulations,
+        coursesCompleted: completedCourses,
+        tcfTefCompleted: tcfTefAttempts
+      };
+
+      const response: ApiResponse = {
+        success: true,
+        data: statsData,
+        message: 'User statistics retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Update user status
+   */
+  static updateUserStatus = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { userId } = req.params;
+    const { status } = req.body;
+
+    // Validate status value
+    const validStatuses = ['ACTIVE', 'INACTIVE', 'SUSPENDED'];
+    if (!validStatuses.includes(status)) {
+      res.status(400).json({
+        success: false,
+        message: 'Invalid status. Must be ACTIVE, INACTIVE, or SUSPENDED'
+      });
+      return;
+    }
+
+    try {
+      // Update user status using AdminService
+      const updatedUser = await AdminService.updateUserStatus(userId, status);
+
+      const response: ApiResponse = {
+        success: true,
+        data: updatedUser,
+        message: `User status updated to ${status} successfully`
+      };
+
+      logger.info('User status updated', {
+        userId,
+        newStatus: status,
+        updatedBy: req.user?.id
+      });
+
+      res.status(200).json(response);
+    } catch (error: any) {
+      logger.error('Failed to update user status', {
+        userId,
+        status,
+        error: error.message
+      });
+
+      res.status(500).json({
+        success: false,
+        message: 'Failed to update user status',
+        error: error.message
+      });
+    }
   });
 
   /**
@@ -137,6 +505,31 @@ export class AdminController {
       success: true,
       data: managers,
       message: 'Managers retrieved successfully'
+    };
+
+    res.status(200).json(response);
+  });
+
+  /**
+   * Get tutors with comprehensive statistics
+   */
+  static getTutors = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 20;
+    const search = req.query.search as string;
+
+    const filters = {
+      search,
+      role: ['JUNIOR_MANAGER', 'SENIOR_MANAGER'] as UserRole[] // Get both tutor roles
+    };
+
+    const result = await AdminService.getTutors({ page, limit }, filters);
+
+    const response: ApiResponse = {
+      success: true,
+      data: result.tutors,
+      pagination: result.pagination,
+      message: 'Tutors retrieved successfully'
     };
 
     res.status(200).json(response);
@@ -283,6 +676,22 @@ export class AdminController {
       success: true,
       data: stats,
       message: 'Admin statistics retrieved successfully'
+    };
+
+    res.status(200).json(response);
+  });
+
+  /**
+   * Get teaching performance analytics
+   */
+  static getTeachingAnalytics = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const period = req.query.period as string || '7d';
+    const analytics = await AdminService.getTeachingAnalytics(period);
+
+    const response: ApiResponse = {
+      success: true,
+      data: analytics,
+      message: 'Teaching analytics retrieved successfully'
     };
 
     res.status(200).json(response);

@@ -28,6 +28,10 @@ const updateManagerSchema = Joi.object({
   status: Joi.string().valid('ACTIVE', 'INACTIVE', 'SUSPENDED').optional()
 });
 
+const updateUserStatusSchema = Joi.object({
+  status: Joi.string().valid('ACTIVE', 'INACTIVE', 'SUSPENDED').required()
+});
+
 const reportConfigSchema = Joi.object({
   type: Joi.string().valid('users', 'courses', 'tests', 'revenue', 'engagement').required(),
   timeframe: Joi.string().valid('7d', '30d', '90d', '1y').default('30d'),
@@ -71,6 +75,66 @@ router.get('/metrics/technical', authenticate, requireAdmin, AdminController.get
 router.get('/users', authenticate, requireAdmin, AdminController.getAllUsers);
 
 /**
+ * @route   GET /api/admin/users/:userId
+ * @desc    Get a single user by ID
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserById
+);
+
+/**
+ * @route   GET /api/admin/users/:userId/live-attendance/monthly
+ * @desc    Get user's monthly live attendance data
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId/live-attendance/monthly',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserLiveAttendanceMonthly
+);
+
+/**
+ * @route   GET /api/admin/users/:userId/live-attendance/sessions
+ * @desc    Get user's live attendance sessions
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId/live-attendance/sessions',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserLiveAttendanceSessions
+);
+
+/**
+ * @route   GET /api/admin/users/:userId/subscription
+ * @desc    Get user's subscription information
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId/subscription',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserSubscription
+);
+
+/**
+ * @route   GET /api/admin/users/:userId/payments
+ * @desc    Get user's payment history
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId/payments',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserPayments
+);
+
+/**
  * @route   GET /api/admin/users/:userId/analytics
  * @desc    Get user analytics
  * @access  Private (Admin)
@@ -83,11 +147,43 @@ router.get('/users/:userId/analytics',
 );
 
 /**
+ * @route   GET /api/admin/users/:userId/stats
+ * @desc    Get user statistics
+ * @access  Private (Admin)
+ */
+router.get('/users/:userId/stats',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  AdminController.getUserStats
+);
+
+/**
+ * @route   PATCH /api/admin/users/:userId/status
+ * @desc    Update user status
+ * @access  Private (Admin)
+ */
+router.patch('/users/:userId/status',
+  authenticate,
+  requireAdmin,
+  validateParams({ userId: commonSchemas.id }),
+  validate(updateUserStatusSchema),
+  AdminController.updateUserStatus
+);
+
+/**
  * @route   GET /api/admin/managers
  * @desc    Get managers list
  * @access  Private (Admin)
  */
 router.get('/managers', authenticate, requireAdmin, AdminController.getManagers);
+
+/**
+ * @route   GET /api/admin/tutors
+ * @desc    Get tutors with comprehensive statistics
+ * @access  Private (Admin)
+ */
+router.get('/tutors', authenticate, requireAdmin, AdminController.getTutors);
 
 /**
  * @route   POST /api/admin/managers
@@ -144,6 +240,13 @@ router.delete('/managers/:managerId',
  * @access  Private (Admin)
  */
 router.get('/statistics', authenticate, requireAdmin, AdminController.getStatistics);
+
+/**
+ * @route   GET /api/admin/metrics/teaching
+ * @desc    Get teaching performance analytics
+ * @access  Private (Admin)
+ */
+router.get('/metrics/teaching', authenticate, requireAdmin, AdminController.getTeachingAnalytics);
 
 /**
  * @route   GET /api/admin/analytics

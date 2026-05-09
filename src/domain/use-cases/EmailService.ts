@@ -1,11 +1,33 @@
+import React from 'react';
 import { IEmailProvider } from '../../infrastructure/email/providers/BrevoProvider';
 import { BrevoProvider } from '../../infrastructure/email/providers/BrevoProvider';
-import { AuthTemplates } from '../../infrastructure/email/templates/AuthTemplates';
-import { NotificationTemplates } from '../../infrastructure/email/templates/NotificationTemplates';
+import TemporaryTokenService from './TemporaryTokenService';
+
+// React Email 
+import { render } from '@react-email/render';
+import VoiceSimulationBookingEmail from '../../infrastructure/email/templates/VoiceSimulationBookingEmail';
+import VoiceSimulationReschedulingEmail from '../../infrastructure/email/templates/VoiceSimulationReschedulingEmail';
+import VoiceSimulationReminderEmail from '../../infrastructure/email/templates/VoiceSimulationReminderEmail';
+import VoiceSimulationResultsEmail from '../../infrastructure/email/templates/VoiceSimulationResultsEmail';
+import VoiceSimulationCancellationEmail from '../../infrastructure/email/templates/VoiceSimulationCancellationEmail';
+import ImmigrationSimulationConfirmationEmail from '../../infrastructure/email/templates/ImmigrationSimulationConfirmationEmail';
+import ImmigrationSimulationResultsEmail from '../../infrastructure/email/templates/ImmigrationSimulationResultsEmail';
+import ImmigrationSimulationCancellationEmail from '../../infrastructure/email/templates/ImmigrationSimulationCancellationEmail';
+import ImmigrationSimulationReschedulingEmail from '../../infrastructure/email/templates/ImmigrationSimulationReschedulingEmail';
+import ImmigrationSimulationReminderEmail from '../../infrastructure/email/templates/ImmigrationSimulationReminderEmail';
+import WelcomeEmail from '../../infrastructure/email/templates/WelcomeEmail';
+import PasswordResetEmail from '../../infrastructure/email/templates/PasswordResetEmail';
+import ManagerWelcomeEmail from '../../infrastructure/email/templates/ManagerWelcomeEmail';
+import SubscriptionExpirationWarningEmail from '../../infrastructure/email/templates/SubscriptionExpirationWarningEmail';
+import CourseEnrollmentEmail from '../../infrastructure/email/templates/CourseEnrollmentEmail';
+import TestResultEmail from '../../infrastructure/email/templates/TestResultEmail';
+import LiveSessionPrivateInvitationEmail from '../../infrastructure/email/templates/LiveSessionPrivateInvitationEmail';
+import LiveSessionReminderEmail from '../../infrastructure/email/templates/LiveSessionReminderEmail';
+import NewDeviceLoginEmail from '../../infrastructure/email/templates/NewDeviceLoginEmail';
+import AccountExistsEmail from '../../infrastructure/email/templates/AccountExistsEmail';
 import nodemailer from 'nodemailer';
 
 import { logger } from '@shared/utils/logger';
-import TemporaryTokenService from './TemporaryTokenService';
 import fs from 'fs';
 import path from 'path';
 
@@ -179,59 +201,85 @@ export class EmailService {
     this.provider = provider;
   }
 
-  static async sendWelcomeEmail(data: WelcomeEmailData): Promise<boolean> {
-    const options = await AuthTemplates.getWelcomeEmail(data);
-    return this.sendEmail(options);
+  static sendWelcomeEmail(data: WelcomeEmailData): void {
+    const loginUrl = data.loginUrl || `${process.env.FRONTEND_URL || 'http://localhost:3000'}/connexion`;
+
+    this.sendEmailAsync(
+      data.email,
+      'Bienvenue sur AURA Learning Platform',
+      () => render(React.createElement(WelcomeEmail, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+        loginUrl: loginUrl
+      }))
+    );
   }
 
-  static async sendAccountExistsEmail(email: string, firstName: string): Promise<boolean> {
+  static sendAccountExistsEmail(email: string, firstName: string): void {
     const loginUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/connexion`;
     const resetUrl = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/mot-de-passe-oublie`;
 
-    return this.sendEmail({
-      to: email,
-      subject: "Compte déjà existant sur AURA.CA",
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-          <h2 style="color: #059669;">Bonjour ${firstName},</h2>
-          <p>Quelqu'un a tenté de créer un nouveau compte sur <strong>AURA.CA</strong> en utilisant cette adresse e-mail.</p>
-          <p>Cependant, un compte est déjà associé à cette adresse. Si c'est vous, vous pouvez vous connecter directement ici :</p>
-          <div style="margin: 25px 0;">
-            <a href="${loginUrl}" style="background-color: #059669; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; font-weight: bold;">Se connecter</a>
-          </div>
-          <p>Si vous avez oublié votre mot de passe, vous pouvez le réinitialiser ici : <a href="${resetUrl}" style="color: #059669;">Réinitialiser mon mot de passe</a></p>
-          <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 25px 0;">
-          <p style="font-size: 12px; color: #64748b;">Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail en toute sécurité. Votre compte reste sécurisé.</p>
-          <p style="font-size: 12px; color: #64748b;">L'équipe AURA.CA</p>
-        </div>
-      `
-    });
+    this.sendEmailAsync(
+      email,
+      'Compte déjà existant sur AURA.CA',
+      () => render(React.createElement(AccountExistsEmail, {
+        firstName,
+        loginUrl,
+        resetUrl
+      }))
+    );
   }
 
-  static async sendCourseEnrollmentEmail(data: CourseEnrollmentEmailData): Promise<boolean> {
-    const options = await NotificationTemplates.getCourseEnrollmentEmail(data);
-    return this.sendEmail(options);
+  static sendCourseEnrollmentEmail(data: CourseEnrollmentEmailData): void {
+    this.sendEmailAsync(
+      data.email,
+      `Inscription confirmée : ${data.courseName}`,
+      () => render(React.createElement(CourseEnrollmentEmail, {
+        firstName: data.firstName,
+        courseName: data.courseName,
+        courseUrl: data.courseUrl,
+        instructorName: data.instructorName
+      }))
+    );
   }
 
-  static async sendTestResultsEmail(data: TestResultEmailData): Promise<boolean> {
-    const options = await NotificationTemplates.getTestResultEmail(data);
-    return this.sendEmail(options);
+  static sendTestResultsEmail(data: TestResultEmailData): void {
+    this.sendEmailAsync(
+      data.email,
+      `Résultats : ${data.testName}`,
+      () => render(React.createElement(TestResultEmail, {
+        firstName: data.firstName,
+        testName: data.testName,
+        score: data.score,
+        totalQuestions: data.totalQuestions,
+        percentage: data.percentage,
+        level: data.level,
+        recommendations: data.recommendations
+      }))
+    );
   }
 
-  static async sendTestResultEmail(data: TestResultEmailData): Promise<boolean> {
-    return this.sendTestResultsEmail(data);
+  static sendTestResultEmail(data: TestResultEmailData): void {
+    this.sendTestResultsEmail(data);
   }
 
-  static async sendLiveSessionReminderEmail(data: { firstName: string, email: string, sessionTitle: string, sessionDate?: string, sessionTime: string, joinUrl: string, duration?: number }): Promise<boolean> {
-    return this.sendEmail({
-      to: data.email,
-      subject: `Rappel : Session en direct "${data.sessionTitle}"`,
-      html: `Bonjour ${data.firstName}, la session en direct commence le ${data.sessionDate || 'bientôt'} à ${data.sessionTime}. <a href="${data.joinUrl}">Rejoindre</a>`
-    });
+  static sendLiveSessionReminderEmail(data: { firstName: string, email: string, sessionTitle: string, sessionDate?: string, sessionTime: string, joinUrl: string, duration?: number }): void {
+    this.sendEmailAsync(
+      data.email,
+      `Rappel : Session en direct "${data.sessionTitle}"`,
+      () => render(React.createElement(LiveSessionReminderEmail, {
+        firstName: data.firstName,
+        sessionTitle: data.sessionTitle,
+        sessionDate: data.sessionDate,
+        sessionTime: data.sessionTime,
+        joinUrl: data.joinUrl,
+        duration: data.duration
+      }))
+    );
   }
 
-  static async sendLiveSessionReminderConfirmationEmail(data: any): Promise<boolean> {
-    return this.sendLiveSessionReminderEmail(data);
+  static sendLiveSessionReminderConfirmationEmail(data: any): void {
+    this.sendLiveSessionReminderEmail(data);
   }
 
 
@@ -463,7 +511,31 @@ export class EmailService {
    * Send a generic email
    */
   static async sendEmail(options: EmailOptions): Promise<boolean> {
-    return this.provider.sendEmail(options);
+    try {
+      return await this.provider.sendEmail(options);
+    } catch (error) {
+      console.error('EmailService: Failed to send email.', error);
+      return false; // Silently fail instead of crashing
+    }
+  }
+
+  /**
+   * Wrapper for sending an email with a React template asynchronously.
+   * Provides immediate UI response while handling rendering and sending in the background.
+   */
+  static sendEmailAsync(
+    to: string | string[],
+    subject: string,
+    renderTemplate: () => Promise<string>
+  ): void {
+    Promise.resolve().then(async () => {
+      try {
+        const html = await renderTemplate();
+        await this.sendEmail({ to, subject, html });
+      } catch (error) {
+        console.error('EmailService: Background email processing failed for:', to, error);
+      }
+    });
   }
 
   /**
@@ -472,93 +544,25 @@ export class EmailService {
   static async sendVoiceSimulationBookingEmail(data: VoiceSimulationBookingEmailData & { accessUrl?: string; simulationId?: string }): Promise<boolean> {
     const subject = 'Confirmation de votre simulation vocale TCF/TEF';
 
-    const scheduledDate = new Date(data.scheduledDate);
-    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Date et heure</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${formattedDate} à ${formattedTime}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Durée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.duration}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Voix préférée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.voicePreference === 'MALE' || data.voicePreference?.includes('Masculine') ? 'Masculine' : 'Féminine'}</p>
-        </div>
-      </div>`;
-
-    let accessSection = '';
-    if (data.accessUrl) {
-      accessSection = `
-        <div style="margin-top: 1rem; margin-bottom: 1rem; padding: 1rem; background-color: #f0fdf4; border: 1px solid #86efac; border-radius: 0.5rem;">
-          <p style="margin-bottom: 0.5rem; font-weight: 600;">Important:</p>
-          <ul style="padding-left: 1.5rem; margin-bottom: 0.5rem;">
-            <li style="margin-bottom: 0.25rem;">Ce lien sera accessible 5 minutes avant le début de votre simulation</li>
-            <li style="margin-bottom: 0.25rem;">Le lien expire après la fin de la simulation</li>
-            <li style="margin-bottom: 0.25rem;">Ce lien est personnel et sécurisé - ne le partagez pas</li>
-          </ul>
-        </div>`;
-    }
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Votre simulation vocale TCF/TEF a été confirmée avec succès.</p>
-      ${detailsHtml}
-      ${accessSection}
-      <p style="margin-top: 1rem;"><strong>Ce qui vous attend:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Entretien oral interactif avec IA</li>
-        <li style="margin-bottom: 0.5rem;">Questions adaptées à votre niveau</li>
-        <li style="margin-bottom: 0.5rem;">Évaluation complète de vos compétences orales</li>
-        <li style="margin-bottom: 0.5rem;">Rapport détaillé envoyé par email</li>
-      </ul>
-      <p style="margin-top: 1rem;"><strong>Rappel:</strong> Vous recevrez un email de rappel 30 minutes avant votre simulation.</p>`;
-
-    const checklist = [
-      'Testez votre microphone et connexion internet',
-      'Trouvez un endroit calme',
-      'Préparez-vous mentalement en français',
-      'Assurez-vous que votre caméra fonctionne',
-      'Arrivez 5 minutes avant l\'heure'
-    ];
-
-    const html = this.generateEmailContent(
-      'Confirmation de votre simulation vocale TCF/TEF',
-      `Bonjour ${data.firstName},`,
-      content,
-      data.accessUrl ? 'Accéder à la simulation' : undefined,
-      data.accessUrl || undefined,
-      checklist
-    );
-
     try {
-      console.log('📧 EmailService: Sending voice simulation booking email to:', data.email);
-      await this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      console.log('📧 EmailService: Background rendering voice simulation booking email to:', data.email);
+      this.sendEmailAsync(data.email, subject, () => render(
+        VoiceSimulationBookingEmail({
+          firstName: data.firstName,
+          email: data.email,
+          scheduledDate: data.scheduledDate,
+          voicePreference: data.voicePreference || 'Féminine',
+          duration: data.duration
+        })
+      ));
 
-      console.log('✅ EmailService: Voice simulation booking email sent successfully to:', data.email);
       return true;
     } catch (error: any) {
-      console.error('❌ EmailService: Error sending voice simulation booking email:', {
+      console.error('❌ EmailService: Error queuing voice simulation booking email:', {
         error: error?.message,
         email: data.email
       });
-      throw error;
+      return false;
     }
   }
 
@@ -568,70 +572,24 @@ export class EmailService {
   static async sendVoiceSimulationReschedulingEmail(data: VoiceSimulationReschedulingEmailData & { accessUrl?: string; simulationId?: string }): Promise<boolean> {
     const subject = 'Confirmation de reprogrammation - Simulation vocale TCF/TEF';
 
-    const scheduledDate = new Date(data.scheduledDate);
-    const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-    const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Nouvelle date et heure</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${formattedDate} à ${formattedTime}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Durée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.duration}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Voix préférée</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.voicePreference}</p>
-        </div>
-      </div>`;
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Votre simulation vocale TCF/TEF a été reprogrammée avec succès.</p>
-      ${detailsHtml}
-      ${data.accessUrl ? `<p style="margin-top: 1rem; margin-bottom: 1rem; color: #dc2626; font-weight: 600;">Ce lien est valide jusqu'à 2 minutes après la fin de votre simulation.</p>` : ''}
-      <p style="margin-top: 1rem;"><strong>Important:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Assurez-vous d'être disponible à la nouvelle date et heure</li>
-        <li style="margin-bottom: 0.5rem;">Vérifiez que votre microphone fonctionne correctement</li>
-        <li style="margin-bottom: 0.5rem;">Préparez-vous dans un environnement calme</li>
-        <li style="margin-bottom: 0.5rem;">Testez votre connexion internet avant la simulation</li>
-      </ul>
-      <p style="margin-top: 1rem;">Si vous avez des questions ou besoin d'aide, n'hésitez pas à nous contacter.</p>`;
-
-    const html = this.generateEmailContent(
-      'Confirmation de reprogrammation - Simulation vocale TCF/TEF',
-      `Bonjour ${data.firstName},`,
-      content,
-      data.accessUrl ? 'Accéder à la simulation' : undefined,
-      data.accessUrl || undefined
-    );
-
     try {
-      await this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      this.sendEmailAsync(data.email, subject, () => render(
+        VoiceSimulationReschedulingEmail({
+          firstName: data.firstName,
+          email: data.email,
+          scheduledDate: data.scheduledDate,
+          voicePreference: data.voicePreference || 'Féminine',
+          duration: data.duration
+        })
+      ));
 
-      console.log('✅ EmailService: Voice simulation rescheduling email sent successfully to:', data.email);
       return true;
     } catch (error: any) {
-      console.error('❌ EmailService: Error sending voice simulation rescheduling email:', {
+      console.error('❌ EmailService: Error queuing voice simulation rescheduling email:', {
         error: error?.message,
         email: data.email
       });
-      throw error;
+      return false;
     }
   }
 
@@ -640,150 +598,49 @@ export class EmailService {
    */
   static async sendVoiceSimulationReminderEmail(data: VoiceSimulationReminderEmailData): Promise<boolean> {
     try {
-      // Generate temporary token for direct access
-      const temporaryToken = await TemporaryTokenService.generateToken(
-        data.userId,
-        data.simulationId,
-        'voice',
-        2 // 2 hours expiration
-      );
-
-      // Create direct access link with temporary token
-      const directAccessLink = `${process.env.FRONTEND_URL || 'http://localhost:3000'}/voice-simulation/${data.simulationId}?token=${temporaryToken}`;
-
-      const scheduledDate = new Date(data.scheduledDate);
-      const formattedDate = scheduledDate.toLocaleDateString('fr-FR', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric'
-      });
-      const formattedTime = scheduledDate.toLocaleTimeString('fr-FR', {
-        hour: '2-digit',
-        minute: '2-digit'
-      });
-
       const subject = 'Rappel : Votre simulation vocale débute bientôt';
 
-      const detailsHtml = `
-        <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-          <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-            <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Titre de la simulation</p>
-            <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">Simulation Vocale: Préparation d'Entretien</p>
-          </div>
-          <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-            <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Heure de début</p>
-            <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${formattedDate} à ${formattedTime}</p>
-          </div>
-          <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-            <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Durée</p>
-            <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">Environ 20 minutes</p>
-          </div>
-        </div>`;
+      this.sendEmailAsync(data.email, subject, () => render(
+        VoiceSimulationReminderEmail({
+          firstName: data.firstName,
+          email: data.email,
+          scheduledDate: data.scheduledDate,
+          simulationId: data.simulationId,
+          userId: data.userId
+        })
+      ));
 
-      const content = `
-        <p style="margin-bottom: 1rem;">Ceci est un rappel pour votre simulation vocale programmée. Veuillez trouver les détails ci-dessous.</p>
-        ${detailsHtml}
-        <p style="margin-top: 1rem; margin-bottom: 1rem; color: #dc2626; font-weight: 600;">Ce lien est valide pendant 2 heures et à usage unique.</p>`;
-
-      const checklist = [
-        'Microphone fonctionnel',
-        'Connexion internet stable',
-        'Environnement calme',
-        'Navigateur à jour'
-      ];
-
-      const html = this.generateEmailContent(
-        'Rappel : Votre simulation vocale débute bientôt',
-        `Bonjour ${data.firstName},`,
-        content,
-        'Commencer la simulation',
-        directAccessLink,
-        checklist
-      );
-
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending voice simulation reminder email:', error);
-      throw error;
+      console.error('Error queuing voice simulation reminder email:', error);
+      return false;
     }
   }
 
-  /**
-   * Send voice simulation results email
-   */
   static async sendVoiceSimulationResultsEmail(data: VoiceSimulationResultsEmailData): Promise<boolean> {
     const subject = 'Résultats de votre simulation vocale TCF/TEF';
 
-    const getScoreLevel = (score: number) => {
-      if (score >= 90) return 'Excellent';
-      if (score >= 80) return 'Très bien';
-      if (score >= 70) return 'Bien';
-      if (score >= 60) return 'Satisfaisant';
-      if (score >= 50) return 'Passable';
-      return 'À améliorer';
-    };
+    try {
+      this.sendEmailAsync(data.email, subject, () => render(
+        VoiceSimulationResultsEmail({
+          firstName: data.firstName,
+          email: data.email,
+          overallScore: data.overallScore,
+          fluencyScore: data.fluencyScore,
+          grammarScore: data.grammarScore,
+          vocabularyScore: data.vocabularyScore,
+          pronunciationScore: data.pronunciationScore,
+          coherenceScore: data.coherenceScore,
+          feedback: data.feedback,
+          completedAt: data.completedAt
+        })
+      ));
 
-    const detailsHtml = `
-      <div class="grid grid-cols-1 divide-y divide-gray-200 border-t border-b border-gray-200 mb-8" style="display: grid; grid-template-columns: 1fr; border-top: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; margin-bottom: 2rem;">
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Score Global</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.overallScore.toFixed(1)}/100 - ${getScoreLevel(data.overallScore)}</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Fluidité</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.fluencyScore.toFixed(1)}/100</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Grammaire</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.grammarScore.toFixed(1)}/100</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Vocabulaire</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.vocabularyScore.toFixed(1)}/100</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Prononciation</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.pronunciationScore.toFixed(1)}/100</p>
-        </div>
-        <div class="grid grid-cols-[1fr_2fr] gap-x-6 py-5" style="display: grid; grid-template-columns: 1fr 2fr; gap: 0 1.5rem; padding: 1.25rem 0;">
-          <p class="text-slate-500 text-sm font-normal leading-normal" style="color: #64748b; font-size: 0.875rem; font-weight: 400; line-height: 1.5;">Cohérence du discours</p>
-          <p class="text-[#1A1A1A] text-sm font-bold leading-normal" style="color: #1A1A1A; font-size: 0.875rem; font-weight: 700; line-height: 1.5;">${data.coherenceScore.toFixed(1)}/100</p>
-        </div>
-      </div>`;
-
-    const content = `
-      <p style="margin-bottom: 1rem;">Félicitations! Vous avez terminé votre simulation vocale. Voici vos résultats détaillés:</p>
-      ${detailsHtml}
-      <div style="margin-top: 1rem; margin-bottom: 1rem; padding: 1rem; background-color: #f0f9ff; border: 1px solid #bae6fd; border-radius: 0.5rem;">
-        <p style="margin-bottom: 0.5rem; font-weight: 600;">Commentaires personnalisés:</p>
-        <p style="color: #1A1A1A;">${data.feedback}</p>
-      </div>
-      <p style="margin-top: 1rem;"><strong>Prochaines étapes recommandées:</strong></p>
-      <ul style="margin-bottom: 1rem; padding-left: 1.5rem;">
-        <li style="margin-bottom: 0.5rem;">Continuez à pratiquer régulièrement</li>
-        <li style="margin-bottom: 0.5rem;">Concentrez-vous sur vos points faibles</li>
-        <li style="margin-bottom: 0.5rem;">Utilisez nos cours ciblés</li>
-        <li style="margin-bottom: 0.5rem;">Planifiez votre prochaine simulation</li>
-      </ul>
-      <p style="margin-top: 1rem; font-size: 0.875rem; color: #64748b;">Simulation terminée le ${new Date(data.completedAt).toLocaleString('fr-FR')}</p>
-      <p style="margin-top: 1rem;">Continuez vos efforts, vous progressez bien!</p>`;
-
-    const html = this.generateEmailContent(
-      'Résultats de votre simulation vocale TCF/TEF',
-      `Bonjour ${data.firstName},`,
-      content
-    );
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
+      return true;
+    } catch (error) {
+      console.error('Error queuing voice simulation results email:', error);
+      return false;
+    }
   }
 
   /**
@@ -793,690 +650,232 @@ export class EmailService {
     try {
       const subject = 'Annulation : Simulation vocale TCF/TEF';
 
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .info-box { background: #fde8e8; border: 1px solid #e74c3c; padding: 20px; border-radius: 5px; margin: 20px 0; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Annulation de votre simulation vocale</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName},</p>
-                  <div class="info-box">
-                      <h3>Votre simulation vocale TCF/TEF a été annulée.</h3>
-                      ${data.scheduledDate ? `<p><strong>Date initialement prévue :</strong> ${new Date(data.scheduledDate).toLocaleString('fr-FR')}</p>` : ''}
-                      ${data.voicePreference ? `<p><strong>Voix sélectionnée :</strong> ${data.voicePreference}</p>` : ''}
-                      ${data.duration ? `<p><strong>Durée prévue :</strong> ${data.duration}</p>` : ''}
-                  </div>
-                  <p>Si vous avez annulé par erreur ou si vous souhaitez reprogrammer une nouvelle simulation, n'hésitez pas à visiter notre plateforme.</p>
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
+      this.sendEmailAsync(data.email, subject, () => render(
+        VoiceSimulationCancellationEmail({
+          firstName: data.firstName,
+          email: data.email
+        })
+      ));
 
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending voice simulation cancellation email:', error);
-      throw error;
+      console.error('Error queuing voice simulation cancellation email:', error);
+      return false;
     }
   }
 
-  /**
-   * Send immigration simulation confirmation email
-   */
   static async sendImmigrationSimulationConfirmationEmail(data: ImmigrationSimulationConfirmationEmailData): Promise<boolean> {
     try {
-      let directAccessLink = data.accessUrl;
-      if (!directAccessLink) {
-        if (!data.userId) {
-          throw new Error('Missing userId to generate temporary token for confirmation email');
-        }
-        // Generate temporary token for direct access
-        const temporaryToken = await TemporaryTokenService.generateToken(
-          data.userId,
-          data.simulationId,
-          'immigration',
-          24 // 24 hours expiration for confirmation
-        );
+      const subject = `Confirmation : Simulation d'immigration`;
 
-        // Create direct access link with temporary token
-        directAccessLink = `${process.env.FRONTEND_URL || 'http://localhost:3004'}/immigration-simulations/${data.simulationId}?token=${temporaryToken}`;
-      }
+      this.sendEmailAsync(data.email, subject, () => render(
+        ImmigrationSimulationConfirmationEmail({
+          firstName: data.firstName,
+          email: data.email,
+          country: data.country,
+          immigrationType: data.immigrationType,
+          scheduledDate: data.scheduledDate
+        })
+      ));
 
-      const countryNames = {
-        'canada': 'Canada',
-        'france': 'France',
-        'belgium': 'Belgique'
-      };
-
-      const typeNames = {
-        'skilled_worker': 'Travailleur qualifié',
-        'student': 'Étudiant international',
-        'family_reunification': 'Réunification familiale',
-        'work_permit': 'Permis de travail',
-        'family': 'Regroupement familial',
-        'work': 'Permis de travail'
-      };
-
-      const countryName = countryNames[data.country] || data.country;
-      const typeName = typeNames[data.immigrationType] || data.immigrationType;
-
-      const subject = `Confirmation : Simulation d'immigration ${countryName}`;
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .info-box { background: #e8f5e8; border: 1px solid #4caf50; padding: 20px; border-radius: 5px; margin: 20px 0; }
-              .button { display: inline-block; background: #3498db; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; margin: 20px 0; text-align: center; }
-              .access-section { background: #e3f2fd; border: 1px solid #2196f3; padding: 20px; border-radius: 5px; margin: 20px 0; text-align: center; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Simulation d'Immigration Confirmée</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName},</p>
-
-                  <div class="info-box">
-                      <h3>Votre simulation d'immigration est confirmée</h3>
-                      <p><strong>Pays de destination :</strong> ${countryName}</p>
-                      <p><strong>Type de demande :</strong> ${typeName}</p>
-                      <p><strong>Date prévue :</strong> ${new Date(data.scheduledDate).toLocaleString('fr-FR')}</p>
-                  </div>
-
-                  <div class="access-section">
-                      <h3>Accès direct à votre simulation</h3>
-                      <p>Cliquez sur le lien ci-dessous pour accéder directement à votre simulation (aucune connexion requise) :</p>
-                      <a href="${directAccessLink}" class="button">Commencer la simulation</a>
-                      <p><small>Ce lien est valide pendant 24 heures et à usage unique</small></p>
-                  </div>
-
-                  <h3>Préparation recommandée :</h3>
-                  <ul>
-                      <li>Préparez vos documents d'identité</li>
-                      <li>Révisez les procédures d'immigration de ${countryName}</li>
-                      <li>Préparez vos motivations et votre projet</li>
-                      <li>Assurez-vous d'avoir un environnement calme</li>
-                      <li>Vérifiez votre connexion internet</li>
-                  </ul>
-
-                  <p>Bonne chance pour votre simulation !</p>
-
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
-
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending immigration simulation confirmation email:', error);
-      throw error;
+      console.error('Error queuing immigration simulation confirmation email:', error);
+      return false;
     }
   }
 
-  /**
-   * Send immigration simulation cancellation email
-   */
   static async sendImmigrationSimulationCancellationEmail(data: ImmigrationSimulationCancellationEmailData): Promise<boolean> {
     try {
-      const subject = `Annulation : Simulation d'immigration ${data.country}`;
+      const subject = `Annulation : Simulation d'immigration`;
 
-      const countryNames: { [key: string]: string } = {
-        'canada': 'Canada',
-        'france': 'France',
-        'belgium': 'Belgique',
-        'germany': 'Allemagne',
-        'australia': 'Australie',
-        'uk': 'Royaume-Uni'
-      };
+      this.sendEmailAsync(data.email, subject, () => render(
+        ImmigrationSimulationCancellationEmail({
+          firstName: data.firstName,
+          email: data.email
+        })
+      ));
 
-      const countryName = countryNames[data.country.toLowerCase()] || data.country;
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .info-box { background: #fde8e8; border: 1px solid #e74c3c; padding: 20px; border-radius: 5px; margin: 20px 0; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Annulation de votre simulation d'immigration</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName},</p>
-                  <div class="info-box">
-                      <h3>Votre simulation d'immigration a été annulée.</h3>
-                      <p><strong>Pays de destination :</strong> ${countryName}</p>
-                      <p><strong>Type de demande :</strong> ${data.immigrationType}</p>
-                      ${data.scheduledDate ? `<p><strong>Date initialement prévue :</strong> ${new Date(data.scheduledDate).toLocaleString('fr-FR')}</p>` : ''}
-                  </div>
-                  <p>Si vous avez annulé par erreur ou si vous souhaitez reprogrammer une nouvelle simulation, n'hésitez pas à visiter notre plateforme.</p>
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
-
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending immigration simulation cancellation email:', error);
-      throw error;
+      console.error('Error queuing immigration simulation cancellation email:', error);
+      return false;
     }
   }
 
-  /**
-   * Send immigration simulation rescheduling email
-   */
   static async sendImmigrationSimulationReschedulingEmail(data: ImmigrationSimulationReschedulingEmailData): Promise<boolean> {
     try {
       const subject = 'Confirmation de reprogrammation - Simulation d\'immigration';
+      const to = data.to || (data as any).email;
 
-      // Format date
-      const scheduledDate = new Date(data.scheduledDate);
-      const dateStr = scheduledDate.toLocaleDateString('fr-FR', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      });
+      this.sendEmailAsync(to, subject, () => render(
+        ImmigrationSimulationReschedulingEmail({
+          firstName: data.firstName,
+          email: to,
+          country: data.country,
+          immigrationType: data.immigrationType,
+          scheduledDate: data.scheduledDate
+        })
+      ));
 
-      const countryNames: { [key: string]: string } = {
-        'canada': 'Canada',
-        'france': 'France',
-        'belgium': 'Belgique',
-        'germany': 'Allemagne',
-        'australia': 'Australie',
-        'uk': 'Royaume-Uni'
-      };
-
-      const typeNames: { [key: string]: string } = {
-        'skilled_worker': 'Travailleur qualifié',
-        'student': 'Étudiant international',
-        'family_reunification': 'Réunification familiale',
-        'work_permit': 'Permis de travail',
-        'visa_interview': 'Entretien de visa',
-        'cultural_test': 'Test culturel',
-        'documents_check': 'Vérification de documents',
-        'citizenship_test': 'Test de citoyenneté'
-      };
-
-      const countryName = countryNames[data.country.toLowerCase()] || data.country;
-      const typeName = typeNames[data.immigrationType] || data.immigrationType;
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #00B140 0%, #00a038 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .highlight { background: #e8f4fd; padding: 15px; border-radius: 5px; margin: 20px 0; }
-              .button { display: inline-block; background: #00B140; color: white; padding: 15px 30px; text-decoration: none; border-radius: 5px; margin: 20px 0; font-weight: bold; }
-              .access-section { background: #e8f5e8; border: 2px solid #00B140; padding: 20px; border-radius: 5px; margin: 20px 0; text-align: center; }
-              .warning { background: #fff3cd; border: 1px solid #ffeaa7; padding: 15px; border-radius: 5px; margin: 20px 0; color: #856404; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Simulation Reprogrammée</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName} ${data.lastName},</p>
-
-                  <p>Votre simulation d'immigration a été reprogrammée avec succès !</p>
-
-                  <div class="highlight">
-                      <h3>Nouveaux détails de votre simulation :</h3>
-                      <p><strong>Pays :</strong> ${countryName}</p>
-                      <p><strong>Type :</strong> ${typeName}</p>
-                      <p><strong>Nouvelle date et heure :</strong> ${dateStr}</p>
-                      <p><strong>Durée :</strong> ${data.duration}</p>
-                  </div>
-
-                  <div class="access-section">
-                      <h3>Accès à votre simulation</h3>
-                      <p>Cliquez sur le bouton ci-dessous pour accéder à votre simulation :</p>
-                      <a href="${data.accessUrl}" class="button">Accéder à la simulation</a>
-                      <p><small>Ce lien est valide jusqu'à 2 minutes après la fin de votre simulation</small></p>
-                  </div>
-
-                  <div class="warning">
-                      <h3>Important</h3>
-                      <ul>
-                          <li>Assurez-vous d'être disponible à la nouvelle date et heure</li>
-                          <li>Préparez vos documents d'identité</li>
-                          <li>Révisez les procédures d'immigration de ${countryName}</li>
-                          <li>Vérifiez votre connexion internet</li>
-                      </ul>
-                  </div>
-
-                  <p>Si vous avez des questions ou besoin d'aide, n'hésitez pas à nous contacter.</p>
-
-                  <p>Bonne chance pour votre simulation !</p>
-
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
-
-      await this.sendEmail({
-        to: data.to,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
-
-      console.log('✅ EmailService: Immigration simulation rescheduling email sent successfully to:', data.to);
       return true;
     } catch (error: any) {
-      console.error('❌ EmailService: Error sending immigration simulation rescheduling email:', {
+      console.error('❌ EmailService: Error queuing immigration simulation rescheduling email:', {
         error: error?.message,
         email: data.to
       });
-      throw error;
+      return false;
     }
   }
 
-  /**
-   * Send immigration simulation reminder email
-   */
   static async sendImmigrationSimulationReminderEmail(data: ImmigrationSimulationReminderEmailData): Promise<boolean> {
     try {
-      // Generate temporary token for direct access
-      const temporaryToken = await TemporaryTokenService.generateToken(
-        data.userId,
-        data.simulationId,
-        'immigration',
-        2 // 2 hours expiration
-      );
+      const subject = `Rappel : Simulation d'immigration dans 30 minutes`;
 
-      // Create direct access link with temporary token
-      const directAccessLink = `${process.env.FRONTEND_URL || 'http://localhost:3004'}/immigration-simulation/${data.simulationId}?token=${temporaryToken}`;
+      this.sendEmailAsync(data.email, subject, () => render(
+        ImmigrationSimulationReminderEmail({
+          firstName: data.firstName,
+          email: data.email,
+          country: data.country,
+          immigrationType: data.immigrationType,
+          scheduledDate: data.scheduledDate,
+          simulationId: data.simulationId,
+          userId: data.userId
+        })
+      ));
 
-      const countryNames = {
-        'canada': 'Canada',
-        'france': 'France',
-        'belgium': 'Belgique'
-      };
-
-      const typeNames = {
-        'skilled_worker': 'Travailleur qualifié',
-        'student': 'Étudiant international',
-        'family_reunification': 'Réunification familiale',
-        'work_permit': 'Permis de travail',
-        'family': 'Regroupement familial',
-        'work': 'Permis de travail'
-      };
-
-      const countryName = countryNames[data.country] || data.country;
-      const typeName = typeNames[data.immigrationType] || data.immigrationType;
-
-      const subject = `Rappel : Simulation d'immigration ${countryName} dans 30 minutes`;
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .urgent { background: #fff3cd; border: 1px solid #ffeaa7; padding: 15px; border-radius: 5px; margin: 20px 0; }
-              .button { display: inline-block; background: #e74c3c; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; margin: 20px 0; text-align: center; }
-              .access-section { background: #e8f5e8; border: 1px solid #4caf50; padding: 20px; border-radius: 5px; margin: 20px 0; text-align: center; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Simulation dans 30 minutes</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName},</p>
-
-                  <div class="urgent">
-                      <h3>Votre simulation d'immigration commence bientôt</h3>
-                      <p><strong>Pays :</strong> ${countryName}</p>
-                      <p><strong>Type :</strong> ${typeName}</p>
-                      <p><strong>Heure de début :</strong> ${new Date(data.scheduledDate).toLocaleString('fr-FR')}</p>
-                      <p><strong>Dans :</strong> 30 minutes</p>
-                  </div>
-
-                  <div class="access-section">
-                      <h3>Accès direct à votre simulation</h3>
-                      <p>Cliquez sur le lien ci-dessous pour accéder directement à votre simulation :</p>
-                      <a href="${directAccessLink}" class="button">Commencer la simulation</a>
-                      <p><small>Ce lien est valide pendant 2 heures et à usage unique</small></p>
-                  </div>
-
-                  <h3>Dernières vérifications :</h3>
-                  <ul>
-                      <li>Documents d'identité à portée de main</li>
-                      <li>Environnement calme et professionnel</li>
-                      <li>Connexion internet stable</li>
-                      <li>Microphone fonctionnel</li>
-                      <li>Navigateur à jour</li>
-                  </ul>
-
-                  <p>Bonne chance pour votre entretien d'immigration !</p>
-
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
-
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html: await this.wrapEmailWithProfessionalDesign(html)
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending immigration simulation reminder email:', error);
-      throw error;
+      console.error('Error queuing immigration simulation reminder email:', error);
+      return false;
     }
   }
 
-  /**
-   * Send immigration simulation results email
-   */
   static async sendImmigrationSimulationResultsEmail(data: ImmigrationSimulationResultsEmailData): Promise<boolean> {
     try {
-      const countryNames = {
-        'canada': 'Canada',
-        'france': 'France',
-        'belgium': 'Belgique'
-      };
+      const subject = `Résultats : Simulation d'immigration`;
 
-      const typeNames = {
-        'skilled_worker': 'Travailleur qualifié',
-        'student': 'Étudiant international',
-        'family_reunification': 'Réunification familiale',
-        'work_permit': 'Permis de travail',
-        'family': 'Regroupement familial',
-        'work': 'Permis de travail'
-      };
+      this.sendEmailAsync(data.email, subject, () => render(
+        ImmigrationSimulationResultsEmail({
+          firstName: data.firstName,
+          email: data.email,
+          country: data.country,
+          immigrationType: data.immigrationType,
+          finalScore: data.finalScore,
+          feedback: data.feedback,
+          completedAt: data.completedAt
+        })
+      ));
 
-      const countryName = countryNames[data.country] || data.country;
-      const typeName = typeNames[data.immigrationType] || data.immigrationType;
-
-      const subject = `Résultats : Simulation d'immigration ${countryName}`;
-
-      const html = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-          <meta charset="utf-8">
-          <style>
-              body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-              .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-              .header { background: linear-gradient(135deg, #27ae60 0%, #2ecc71 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; }
-              .content { background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; }
-              .score-box { background: #e8f5e8; border: 1px solid #4caf50; padding: 20px; border-radius: 5px; margin: 20px 0; text-align: center; }
-              .feedback-box { background: #fff; border: 1px solid #ddd; padding: 20px; border-radius: 5px; margin: 20px 0; }
-              .score { font-size: 2em; font-weight: bold; color: #27ae60; }
-          </style>
-      </head>
-      <body>
-          <div class="container">
-              <div class="header">
-                  <h1>Résultats de votre Simulation</h1>
-              </div>
-              <div class="content">
-                  <p>Bonjour ${data.firstName},</p>
-
-                  <p>Voici les résultats de votre simulation d'immigration pour <strong>${countryName}</strong> (${typeName}) :</p>
-
-                  <div class="score-box">
-                      <h3>Score Final</h3>
-                      <div class="score">${data.finalScore}/100</div>
-                      <p>Simulation terminée le ${new Date(data.completedAt).toLocaleString('fr-FR')}</p>
-                  </div>
-
-                  <div class="feedback-box">
-                      <h3>Évaluation détaillée :</h3>
-                      <p>${data.feedback}</p>
-                  </div>
-
-                  <h3>Prochaines étapes recommandées :</h3>
-                  <ul>
-                      <li>Analysez les points à améliorer</li>
-                      <li>Préparez mieux votre dossier d'immigration</li>
-                      <li>Renforcez vos connaissances du pays</li>
-                      <li>Pratiquez vos entretiens d'immigration</li>
-                      <li>Consultez nos ressources spécialisées</li>
-                  </ul>
-
-                  <p>Continuez à vous préparer pour maximiser vos chances de succès !</p>
-
-                  <p>L'équipe TCF/TEF Learning Platform</p>
-              </div>
-          </div>
-      </body>
-      </html>`;
-
-      return this.sendEmail({
-        to: data.email,
-        subject,
-        html
-      });
+      return true;
     } catch (error) {
-      console.error('Error sending immigration simulation results email:', error);
-      throw error;
+      console.error('Error queuing immigration simulation results email:', error);
+      return false;
     }
   }
 
   /**
    * Send one-on-one session invitation email
    */
-  static async sendOneOnOneSessionEmail(data: OneOnOneSessionEmailData): Promise<boolean> {
-    const subject = `Invitation à une session privée: ${data.sessionTitle}`;
-
-    const html = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Invitation à une session privée</title>
-        <style>
-            body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; background-color: #f4f4f4; }
-            .container { max-width: 600px; margin: 0 auto; background: white; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
-            .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; text-align: center; border-radius: 10px 10px 0 0; margin: -20px -20px 20px -20px; }
-            .content { padding: 20px 0; }
-            .cta-button { display: inline-block; background: #4CAF50; color: white; padding: 15px 30px; text-decoration: none; border-radius: 5px; font-weight: bold; margin: 20px 0; }
-            .session-details { background: #f8f9fa; padding: 20px; border-radius: 5px; margin: 20px 0; }
-            .footer { text-align: center; color: #666; font-size: 14px; margin-top: 30px; }
-        </style>
-    </head>
-    <body>
-        <div class="container">
-            <div class="header">
-                <h1>Session Privée TCF/TEF</h1>
-                <p>Votre instructeur vous a invité à une session individuelle</p>
-            </div>
-            
-            <div class="content">
-                <h2>Bonjour ${data.firstName} !</h2>
-                
-                <p><strong>${data.instructorName}</strong> vous a invité à une session privée de préparation TCF/TEF.</p>
-                
-                <div class="session-details">
-                    <h3>Détails de la session</h3>
-                    <p><strong>Titre:</strong> ${data.sessionTitle}</p>
-                    <p><strong>Instructeur:</strong> ${data.instructorName}</p>
-                    <p><strong>Date:</strong> ${data.sessionDate}</p>
-                    <p><strong>Heure:</strong> ${data.sessionTime}</p>
-                    <p><strong>Durée:</strong> ${data.duration} minutes</p>
-                </div>
-                
-                <p>Cette session est privée et personnalisée pour vous. Cliquez sur le bouton ci-dessous pour rejoindre la session :</p>
-                
-                <div style="text-align: center;">
-                    <a href="${data.secureLink}" class="cta-button">Rejoindre la Session</a>
-                </div>
-                
-                <p><strong>Note importante:</strong> Ce lien est personnel et sécurisé. Ne le partagez pas avec d'autres personnes.</p>
-                
-                <p>Si vous avez des questions, n'hésitez pas à contacter votre instructeur via la messagerie de la plateforme.</p>
-            </div>
-            
-            <div class="footer">
-                <p>TCF/TEF Learning Platform</p>
-                <p>Préparez-vous efficacement pour vos examens TCF/TEF</p>
-            </div>
-        </div>
-    </body>
-    </html>`;
-
-    return this.sendEmail({
-      to: data.email,
-      subject,
-      html: await this.wrapEmailWithProfessionalDesign(html)
-    });
+  static sendOneOnOneSessionEmail(data: OneOnOneSessionEmailData): void {
+    this.sendEmailAsync(
+      data.email,
+      `Invitation à une session privée: ${data.sessionTitle}`,
+      () => render(React.createElement(LiveSessionPrivateInvitationEmail, {
+        firstName: data.firstName,
+        instructorName: data.instructorName,
+        date: data.sessionDate,
+        time: data.sessionTime,
+        meetingLink: data.secureLink,
+        topic: data.sessionTitle
+      }))
+    );
   }
 
   /**
    * Send password reset code via email
    */
-  static async sendPasswordResetCode(data: { email: string; code: string; firstName?: string; lang?: 'fr' | 'en' }): Promise<boolean> {
+  static sendPasswordResetCode(data: { email: string; code: string; firstName?: string; lang?: 'fr' | 'en' }): void {
     const isFrench = data.lang !== 'en';
     const subject = isFrench
       ? 'Code de réinitialisation de mot de passe AURA.CA'
       : 'AURA.CA Password Reset Code';
 
-    const greeting = isFrench ? 'Bonjour' : 'Hello';
-    const name = data.firstName || '';
-
-    const html = `
-    <!DOCTYPE html>
-    <html lang="${isFrench ? 'fr' : 'en'}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>${subject}</title>
-    </head>
-    <body style="margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background-color:#f5f7fa;">
-        <table role="presentation" style="width:100%;border-collapse:collapse;">
-            <tr>
-                <td style="padding:40px 20px;">
-                    <table role="presentation" style="max-width:600px;margin:0 auto;background:#fff;border-radius:8px;box-shadow:0 2px 4px rgba(0,0,0,0.1);">
-                        <tr>
-                            <td style="padding:40px 40px 20px;text-align:center;">
-                                <h1 style="color:#2ECC71;font-size:24px;margin:0;">
-                                    ${isFrench ? 'Réinitialisation de mot de passe' : 'Password Reset'}
-                                </h1>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td style="padding:0 40px 40px;">
-                                <h2 style="color:#333;font-size:20px;margin-bottom:15px;">
-                                    ${greeting}${name ? ` ${name}` : ''} !
-                                </h2>
-                                <p style="color:#555;line-height:1.6;margin-bottom:15px;">
-                                    ${isFrench
-        ? 'Vous avez demandé à réinitialiser votre mot de passe pour votre compte AURA.CA.'
-        : 'You requested to reset your password for your AURA.CA account.'}
-                                </p>
-                                <p style="color:#555;line-height:1.6;margin-bottom:30px;">
-                                    ${isFrench
-        ? 'Utilisez le code suivant pour réinitialiser votre mot de passe :'
-        : 'Use the following code to reset your password:'}
-                                </p>
-                                <div style="text-align:center;margin:30px 0;">
-                                    <div style="display:inline-block;font-size:32px;font-weight:bold;letter-spacing:8px;color:#2ECC71;padding:20px 30px;background:#f0f9f4;border:2px solid #2ECC71;border-radius:8px;">
-                                        ${data.code}
-                                    </div>
-                                </div>
-                                <div style="background:#fff3cd;border-left:4px solid #ffc107;padding:15px;margin:20px 0;border-radius:4px;">
-                                    <p style="color:#856404;margin:0;line-height:1.6;">
-                                        <strong>${isFrench ? 'Important :' : 'Important:'}</strong>
-                                        ${isFrench
-        ? 'Ce code expire dans 5 minutes. Ne partagez jamais ce code. Si vous n\'êtes pas à l\'origine de cette demande, ignorez cet email.'
-        : 'This code expires in 5 minutes. Never share this code. If you did not request this, please ignore this email.'}
-                                    </p>
-                                </div>
-                                <p style="color:#555;line-height:1.6;margin-top:20px;">
-                                    ${isFrench
-        ? 'Besoin d\'aide ? Contactez notre équipe support.'
-        : 'Need help? Contact our support team.'}
-                                </p>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td style="padding:20px 40px;border-top:1px solid #eee;text-align:center;">
-                                <p style="color:#999;font-size:14px;margin:0;"><strong>AURA.CA</strong></p>
-                                <p style="color:#999;font-size:14px;margin:5px 0 0;">
-                                    ${isFrench
-        ? 'Plateforme IA de préparation TCF/TEF'
-        : 'TCF/TEF AI Preparation Platform'}
-                                </p>
-                            </td>
-                        </tr>
-                    </table>
-                </td>
-            </tr>
-        </table>
-    </body>
-    </html>`;
-
     console.log('📧 Sending password reset email with subject:', subject);
 
-    return this.sendEmail({
-      to: data.email,
+    this.sendEmailAsync(data.email, subject, () => render(
+      React.createElement(PasswordResetEmail, {
+        code: data.code,
+        firstName: data.firstName,
+        lang: data.lang
+      })
+    ));
+  }
+
+  /**
+   * Send Manager Welcome Email
+   */
+  static sendManagerWelcomeEmail(data: { firstName: string, lastName: string, email: string, temporaryPassword?: string, loginUrl?: string }): void {
+    const loginUrl = data.loginUrl || `${process.env.FRONTEND_URL || 'https://learn.aura.ca'}/manager/login`;
+
+    this.sendEmailAsync(
+      data.email,
+      'Vos accès Manager AURA Learning Platform',
+      () => render(React.createElement(ManagerWelcomeEmail, {
+        firstName: data.firstName,
+        lastName: data.lastName,
+        loginUrl: loginUrl,
+        temporaryPassword: data.temporaryPassword
+      }))
+    );
+  }
+
+  /**
+   * Send Subscription Expiration Warning
+   */
+  /**
+   * Send Subscription Expiration Warning
+   */
+  static sendSubscriptionExpirationWarning(data: { firstName: string, email: string, daysRemaining: number, planName?: string }): void {
+    const isExpiringToday = data.daysRemaining === 0;
+    const subject = isExpiringToday
+      ? 'Votre abonnement expire aujourd\'hui'
+      : `Votre abonnement expire dans ${data.daysRemaining} jour${data.daysRemaining > 1 ? 's' : ''}`;
+
+    const renewalUrl = `${process.env.FRONTEND_URL || 'https://learn.aura.ca'}/dashboard/subscription`;
+
+    this.sendEmailAsync(
+      data.email,
       subject,
-      html
-    });
+      () => render(React.createElement(SubscriptionExpirationWarningEmail, {
+        firstName: data.firstName,
+        daysRemaining: data.daysRemaining,
+        planName: data.planName,
+        renewalUrl
+      }))
+    );
+  }
+
+  /**
+   * Send New Device Login Alert
+   */
+  static sendNewDeviceLoginEmail(data: { firstName: string, email: string, os: string, browser: string, time: string, currentDeviceCount: number, maxDeviceCount: number }): void {
+    const resetPasswordUrl = `${process.env.FRONTEND_URL || 'https://learn.aura.ca'}/mot-de-passe-oublie`;
+    const subject = 'Alerte de sécurité : Nouvelle connexion détectée';
+
+    this.sendEmailAsync(
+      data.email,
+      subject,
+      () => render(React.createElement(NewDeviceLoginEmail, {
+        firstName: data.firstName,
+        os: data.os,
+        browser: data.browser,
+        time: data.time,
+        currentDeviceCount: data.currentDeviceCount,
+        maxDeviceCount: data.maxDeviceCount,
+        resetPasswordUrl
+      }))
+    );
   }
 
   static htmlToText(html: string): string {

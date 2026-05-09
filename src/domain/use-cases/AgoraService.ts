@@ -356,6 +356,67 @@ export class AgoraService {
   }
 
   /**
+   * Validate user role for channel access
+   * Ensures users can only join channels appropriate for their role
+   */
+  static validateChannelAccess(userRole: string, channelName: string, sessionType?: string): void {
+    // Define role to channel type mappings
+    const roleChannelMap: Record<string, string[]> = {
+      'STUDENT': ['student-session', 'group-session', 'live-session'],
+      'USER': ['student-session', 'group-session', 'live-session'],
+      'JUNIOR_MANAGER': ['manager-session', 'group-session', 'live-session'],
+      'SENIOR_MANAGER': ['manager-session', 'group-session', 'live-session', 'admin-session'],
+      'ADMIN': ['admin-session', 'manager-session', 'group-session', 'live-session', 'student-session']
+    };
+
+    const allowedChannels = roleChannelMap[userRole] || [];
+
+    // Check if channel name follows expected pattern for user's role
+    const channelPrefix = channelName.split('-')[0];
+    const isAllowed = allowedChannels.some(prefix => channelName.includes(prefix)) ||
+                      userRole === 'ADMIN'; // Admin can join any channel
+
+    if (!isAllowed) {
+      logger.warn('Channel access denied - role mismatch', {
+        userRole,
+        channelName,
+        allowedChannels
+      });
+      throw new ValidationError(`Access denied. ${userRole} cannot join channel: ${channelName}`);
+    }
+
+    // Additional check: one-on-one sessions require PRO tier
+    if (sessionType === 'one-on-one' && !['ADMIN', 'SENIOR_MANAGER'].includes(userRole)) {
+      logger.warn('One-on-one session access denied', {
+        userRole,
+        channelName
+      });
+      throw new ValidationError('One-on-one sessions require PRO subscription tier or higher');
+    }
+
+    logger.info('Channel access validated', {
+      userRole,
+      channelName,
+      sessionType
+    });
+  }
+
+  /**
+   * Generate RTC token with role validation
+   */
+  static generateRTCTokenWithValidation(
+    request: AgoraTokenRequest,
+    userRole: string,
+    sessionType?: string
+  ): AgoraTokenResponse {
+    // Validate channel access before generating token
+    this.validateChannelAccess(userRole, request.channelName, sessionType);
+
+    // Generate token if validation passes
+    return this.generateRTCToken(request);
+  }
+
+  /**
    * Validate Agora configuration
    */
   static validateConfiguration(): {
