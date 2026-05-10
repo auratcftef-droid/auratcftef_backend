@@ -4,7 +4,7 @@ import { cacheService } from './CacheService'
 import { pusherService } from './PusherService'
 import { sanitizePrompt } from '@shared/utils/inputSanitizer'
 // Use Mistral AI for all question generation (questionnaire page)
-const mistralApiManager = require('@shared/utils/mistralApiManager')
+const mistralApiManager = require('@shared/utils/mistralApiManager').default || require('@shared/utils/mistralApiManager')
 
 export class AIService {
   /**

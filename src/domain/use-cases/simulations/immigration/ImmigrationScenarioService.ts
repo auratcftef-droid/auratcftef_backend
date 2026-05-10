@@ -1,5 +1,5 @@
 import { logger } from '@shared/utils/logger';
-const geminiApiManager = require('@shared/utils/geminiApiManager');
+const geminiApiManager = require('@shared/utils/geminiApiManager').default || require('@shared/utils/geminiApiManager');
 
 export class ImmigrationScenarioService {
     public static getAvailableScenarios() {

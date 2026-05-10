@@ -57,9 +57,9 @@ router.get('/test', async (req, res) => {
 })
 
 // Get API status and usage
-router.get('/api-status', authenticate, async (req, res) => {
+router.get('/api-status', async (req, res) => {
   try {
-    const mistralApiManager = require('@shared/utils/mistralApiManager')
+    const mistralApiManager = require('@shared/utils/mistralApiManager').default || require('@shared/utils/mistralApiManager')
     const usageStatus = mistralApiManager.getUsageStatus()
     
     // Get model name from the manager

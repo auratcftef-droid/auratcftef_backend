@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import { FileUploadService } from '@domain/use-cases/FileUploadService';
+import { CloudinaryService } from '@domain/use-cases/CloudinaryService';
+import { prisma } from '@infrastructure/prisma/connection';
 import { logger } from '@shared/utils/logger';
 import { ValidationError, NotFoundError, ForbiddenError } from '@shared/utils/errors';
 import path from 'path';
@@ -22,23 +24,68 @@ export class FileUploadController {
         throw new ValidationError('No file uploaded');
       }
 
-      const uploadedFile = await FileUploadService.processUploadedFile(
-        file,
-        userId,
-        {
-          category: 'PROFILE_IMAGE',
-          maxSize: 5 * 1024 * 1024, // 5MB
-          allowedTypes: ['image/jpeg', 'image/png', 'image/gif'],
-          resize: {
-            width: 300,
-            height: 300,
-            quality: 85
-          }
-        }
-      );
+      // Validate file size (15MB max)
+      if (file.size > 15 * 1024 * 1024) {
+        throw new ValidationError('Image must be less than 15MB');
+      }
 
-      // Update user profile image
-      await FileUploadService.updateProfileImage(userId, uploadedFile.id);
+      let uploadedFile: any;
+      const isCloudinaryConfigured = CloudinaryService.isConfigured();
+
+      if (isCloudinaryConfigured) {
+        // Upload to Cloudinary
+        logger.info('Uploading profile image to Cloudinary', { userId, filename: file.originalname });
+        const cloudinaryResult = await CloudinaryService.uploadFile(file.path, {
+          folder: 'tcf-tef-platform/profile_images',
+          resource_type: 'image',
+          tags: ['profile', userId]
+        });
+
+        // Save Cloudinary URL to user record
+        await prisma.user.update({
+          where: { id: userId },
+          data: {
+            profileImage: cloudinaryResult.secure_url,
+            profilePicture: cloudinaryResult.secure_url
+          }
+        });
+
+        uploadedFile = {
+          id: cloudinaryResult.public_id,
+          url: cloudinaryResult.secure_url,
+          originalName: file.originalname,
+          mimetype: file.mimetype,
+          size: file.size,
+          category: 'PROFILE_IMAGE'
+        };
+
+        // Clean up local temp file
+        try {
+          await fs.unlink(file.path);
+        } catch (unlinkError) {
+          logger.warn('Failed to delete local temp file after Cloudinary upload', { filePath: file.path });
+        }
+      } else {
+        // Fallback to local disk storage (for local dev without Cloudinary)
+        logger.warn('Cloudinary not configured, falling back to local disk storage for profile image');
+        uploadedFile = await FileUploadService.processUploadedFile(
+          file,
+          userId,
+          {
+            category: 'PROFILE_IMAGE',
+            maxSize: 15 * 1024 * 1024, // 15MB
+            allowedTypes: ['image/jpeg', 'image/png', 'image/gif'],
+            resize: {
+              width: 300,
+              height: 300,
+              quality: 85
+            }
+          }
+        );
+
+        // Update user profile image
+        await FileUploadService.updateProfileImage(userId, uploadedFile.id);
+      }
 
       res.status(201).json({
         success: true,
@@ -46,9 +93,18 @@ export class FileUploadController {
         message: 'Profile image uploaded successfully'
       });
     } catch (error) {
-      logger.error('Failed to upload profile image', { 
+      // Clean up local temp file on error
+      if (req.file?.path) {
+        try {
+          await fs.unlink(req.file.path);
+        } catch (cleanupError) {
+          logger.warn('Failed to clean up local temp file after error', { filePath: req.file.path });
+        }
+      }
+
+      logger.error('Failed to upload profile image', {
         error,
-        userId: req.user?.userId 
+        userId: req.user?.userId
       });
 
       if (error instanceof ValidationError) {

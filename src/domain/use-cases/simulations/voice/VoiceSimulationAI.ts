@@ -1,7 +1,7 @@
 import { prisma } from '@infrastructure/prisma/connection';
 import vapiService from '../../VapiService';
 import { VoiceSessionManager } from './VoiceSessionManager';
-const mistralApiManager = require('@shared/utils/mistralApiManager');
+const mistralApiManager = require('@shared/utils/mistralApiManager').default || require('@shared/utils/mistralApiManager');
 
 export class VoiceSimulationAI {
     public static async handleFetchNextQuestion(

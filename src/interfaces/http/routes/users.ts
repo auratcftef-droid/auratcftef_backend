@@ -46,7 +46,7 @@ router.post('/upload-profile-image', authenticate, async (req, res, next) => {
     // Configure multer for profile image
     const profileImageUpload = FileUploadService.configureMulter({
       category: 'PROFILE_IMAGE',
-      maxSize: 5 * 1024 * 1024, // 5MB
+      maxSize: 15 * 1024 * 1024, // 15MB
       allowedTypes: ['image/jpeg', 'image/png', 'image/gif']
     });
 

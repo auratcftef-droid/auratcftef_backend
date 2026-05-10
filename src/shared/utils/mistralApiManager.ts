@@ -1,5 +1,5 @@
-import dotenv from 'dotenv';
-dotenv.config();
+// NOTE: dotenv is already loaded by server.ts with the correct env file (.env.local / .env.production)
+// Do NOT call dotenv.config() here - it would overwrite the loaded values with .env defaults
 
 const { Mistral } = require('@mistralai/mistralai');
 

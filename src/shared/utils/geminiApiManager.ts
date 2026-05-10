@@ -1,5 +1,5 @@
-import dotenv from 'dotenv';
-dotenv.config();
+// NOTE: dotenv is already loaded by server.ts with the correct env file
+// Do NOT call dotenv.config() here - it would overwrite the loaded values
 
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 
