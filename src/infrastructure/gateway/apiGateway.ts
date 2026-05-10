@@ -11,6 +11,7 @@ import { config } from '@config/environment';
 class APIGateway {
   private app: express.Application;
   private services: Map<string, any> = new Map();
+  private serviceRegistry: Map<string, { port: number; health: string; status: string }> = new Map();
   private rateLimiters: Map<string, any> = new Map();
 
   constructor() {
@@ -71,7 +72,7 @@ class APIGateway {
         service: 'api-gateway',
         status: 'healthy',
         timestamp: new Date().toISOString(),
-        services: Array.from(this.services.keys())
+        services: Array.from(this.serviceRegistry.keys())
       });
     });
 
@@ -83,7 +84,7 @@ class APIGateway {
       res.status(404).json({
         error: 'Not Found',
         message: `Route ${req.method} ${req.path} not found`,
-        availableServices: Array.from(this.services.keys())
+        availableServices: Array.from(this.serviceRegistry.keys())
       });
     });
 
@@ -225,7 +226,7 @@ class APIGateway {
     ];
 
     services.forEach(service => {
-      this.services.set(service.name, {
+      this.serviceRegistry.set(service.name, {
         port: service.port,
         health: service.health,
         status: 'unknown'
@@ -238,7 +239,7 @@ class APIGateway {
 
   private async startHealthChecks() {
     setInterval(async () => {
-      for (const [serviceName, serviceInfo] of this.services) {
+      for (const [serviceName, serviceInfo] of this.serviceRegistry) {
         try {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 5000);
@@ -260,7 +261,7 @@ class APIGateway {
           logger.warn('Service health check failed', {
             serviceName,
             port: serviceInfo.port,
-            error: error.message
+            error: error instanceof Error ? error.message : String(error)
           });
         }
       }
@@ -275,13 +276,13 @@ class APIGateway {
     this.app.listen(port, () => {
       logger.info('API Gateway started', {
         port,
-        services: Array.from(this.services.keys()),
+        services: Array.from(this.serviceRegistry.keys()),
         environment: process.env.NODE_ENV || 'development'
       });
 
       console.log(`🚀 API Gateway running on port ${port}`);
       console.log(`📊 Health check: http://localhost:${port}/health`);
-      console.log(`🔍 Registered services: ${Array.from(this.services.keys()).join(', ')}`);
+      console.log(`Registered services: ${Array.from(this.serviceRegistry.keys()).join(', ')}`);
     });
   }
 

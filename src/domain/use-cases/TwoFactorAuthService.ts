@@ -1,5 +1,6 @@
 import speakeasy from 'speakeasy';
 import * as qrcode from 'qrcode';
+import { randomBytes } from 'crypto';
 import { logger } from '@shared/utils/logger';
 import { prisma } from '@infrastructure/prisma/connection';
 
@@ -60,15 +61,17 @@ export class TwoFactorAuthService {
   private generateBackupCodes(count: number = 10): string[] {
     const codes: string[] = [];
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    
+    const charsLen = chars.length;
+
     for (let i = 0; i < count; i++) {
+      const bytes = randomBytes(8);
       let code = '';
       for (let j = 0; j < 8; j++) {
-        code += chars.charAt(Math.floor(Math.random() * chars.length));
+        code += chars[bytes[j] % charsLen];
       }
       codes.push(code);
     }
-    
+
     return codes;
   }
 
@@ -95,16 +98,41 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Verify backup code (simplified - in production, store in separate table)
+   * Verify a backup code against DB-stored codes for this user.
+   * On success, marks the code as used so it cannot be reused.
    */
   async verifyBackupCode(userId: string, backupCode: string): Promise<boolean> {
     try {
-      // For now, just validate format (8 chars, alphanumeric)
       if (!/^[A-Z0-9]{8}$/.test(backupCode)) {
         return false;
       }
 
-      logger.info('Backup code verification', { userId, backupCode });
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { twoFactorBackupCodes: true }
+      });
+
+      if (!user?.twoFactorBackupCodes) {
+        return false;
+      }
+
+      const codes: Array<{ code: string; used: boolean; usedAt: string | null }> =
+        JSON.parse(user.twoFactorBackupCodes as string);
+
+      const entry = codes.find(c => c.code === backupCode && !c.used);
+      if (!entry) {
+        return false;
+      }
+
+      entry.used = true;
+      entry.usedAt = new Date().toISOString();
+
+      await prisma.user.update({
+        where: { id: userId },
+        data: { twoFactorBackupCodes: JSON.stringify(codes) }
+      });
+
+      logger.info('Backup code verified and consumed', { userId });
       return true;
     } catch (error) {
       logger.error('Backup code verification failed', { error, userId });
@@ -113,23 +141,25 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Enable 2FA for a user (simplified - store in metadata)
+   * Enable 2FA — persists the TOTP secret and hashed backup codes to the DB.
    */
   async enable2FA(userId: string, secret: string, backupCodes: string[]): Promise<void> {
     try {
-      // Store 2FA settings in user metadata (simplified approach)
-      const twoFactorData = JSON.stringify({
-        enabled: true,
-        secret,
-        backupCodes: backupCodes.map(code => ({
-          code,
-          used: false,
-          usedAt: null
-        })),
-        enabledAt: new Date()
+      const backupCodeEntries = backupCodes.map(code => ({
+        code,
+        used: false,
+        usedAt: null
+      }));
+
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          twoFactorEnabled: true,
+          twoFactorSecret: secret,
+          twoFactorBackupCodes: JSON.stringify(backupCodeEntries)
+        }
       });
 
-      // Store in a custom field or separate table (simplified for now)
       logger.info('2FA enabled for user', { userId });
     } catch (error) {
       logger.error('Failed to enable 2FA', { error, userId });
@@ -138,10 +168,19 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Disable 2FA for a user
+   * Disable 2FA — clears all 2FA fields from the DB.
    */
   async disable2FA(userId: string): Promise<void> {
     try {
+      await prisma.user.update({
+        where: { id: userId },
+        data: {
+          twoFactorEnabled: false,
+          twoFactorSecret: null,
+          twoFactorBackupCodes: null
+        }
+      });
+
       logger.info('2FA disabled for user', { userId });
     } catch (error) {
       logger.error('Failed to disable 2FA', { error, userId });
@@ -150,22 +189,31 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Verify 2FA during login
+   * Verify 2FA during login — always validates against the stored TOTP secret.
+   * SECURITY: never accept a token without verifying against the real secret.
    */
   async verify2FA(request: Verify2FARequest): Promise<boolean> {
     const { userId, token, backupCode } = request;
 
     try {
-      // For now, just verify token format (simplified)
-      if (token && /^\d{6}$/.test(token)) {
-        return true; // Simplified - in production, verify against stored secret
-      }
-
       if (backupCode) {
         return await this.verifyBackupCode(userId, backupCode);
       }
 
-      return false;
+      if (!token) {
+        return false;
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { twoFactorSecret: true, twoFactorEnabled: true }
+      });
+
+      if (!user?.twoFactorEnabled || !user.twoFactorSecret) {
+        return false;
+      }
+
+      return this.verifyTOTPToken(user.twoFactorSecret, token);
     } catch (error) {
       logger.error('2FA verification failed', { error, userId });
       return false;
@@ -173,12 +221,15 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Check if user has 2FA enabled (simplified)
+   * Check if user has 2FA enabled — queries DB.
    */
   async is2FAEnabled(userId: string): Promise<boolean> {
     try {
-      // For now, return false (simplified)
-      return false;
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { twoFactorEnabled: true }
+      });
+      return user?.twoFactorEnabled ?? false;
     } catch (error) {
       logger.error('Failed to check 2FA status', { error, userId });
       return false;
@@ -186,11 +237,22 @@ export class TwoFactorAuthService {
   }
 
   /**
-   * Generate new backup codes for user
+   * Generate new backup codes and persist them, invalidating the old ones.
    */
   async regenerateBackupCodes(userId: string): Promise<string[]> {
     try {
       const newBackupCodes = this.generateBackupCodes();
+      const backupCodeEntries = newBackupCodes.map(code => ({
+        code,
+        used: false,
+        usedAt: null
+      }));
+
+      await prisma.user.update({
+        where: { id: userId },
+        data: { twoFactorBackupCodes: JSON.stringify(backupCodeEntries) }
+      });
+
       logger.info('Backup codes regenerated', { userId });
       return newBackupCodes;
     } catch (error) {

@@ -44,6 +44,9 @@ model User {
   monthlyTests                 Int                      @default(0)
   monthlyVoiceSims             Int                      @default(0)
   usedFreeTrial                Boolean                  @default(false)
+  twoFactorEnabled             Boolean                  @default(false)
+  twoFactorSecret              String?
+  twoFactorBackupCodes         String?
   comments                     Comment[]                @relation("UserComments")
   courseEnrollments            CourseEnrollment[]
   createdCourses               Course[]                 @relation("CourseCreator")
