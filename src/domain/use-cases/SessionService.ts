@@ -65,25 +65,34 @@ export class SessionService {
     ): Promise<void> {
         const limit = DEVICE_LIMITS[tier] ?? 1;
 
-        // Count active (non-expired) sessions for this user
-        const activeSessions = await prisma.refreshToken.findMany({
-            where: {
-                userId,
-                expiresAt: { gt: new Date() }
-            },
-            select: { id: true, deviceId: true, lastUsedAt: true, createdAt: true },
-            orderBy: { lastUsedAt: 'asc' } // oldest first for potential eviction
-        });
-
         // If this device already has an active session, it's a re-login — not a new device
         if (deviceId) {
-            const existing = activeSessions.find(s => s.deviceId === deviceId);
+            const existing = await prisma.refreshToken.findFirst({
+                where: {
+                    userId,
+                    deviceId,
+                    expiresAt: { gt: new Date() }
+                },
+                select: { id: true }
+            });
+
             if (existing) {
                 // Same device re-logging in — allowed, will replace the token
                 logger.debug('Device re-login detected, not counting as new device', { userId, deviceId });
                 return;
             }
         }
+
+        // Count active (non-expired) sessions for this user, fetching only enough rows to enforce the limit.
+        const activeSessions = await prisma.refreshToken.findMany({
+            where: {
+                userId,
+                expiresAt: { gt: new Date() }
+            },
+            select: { id: true, deviceId: true },
+            orderBy: { lastUsedAt: 'asc' }, // oldest first for potential eviction
+            take: limit
+        });
 
         // If limit is reached, evict the oldest session instead of blocking login.
         // This prevents "random 403 on login" when a stale session exists.

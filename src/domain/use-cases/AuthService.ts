@@ -66,6 +66,28 @@ import { UserRole, UserStatus, SubscriptionTier } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
 
 export class AuthService {
+  private static readonly authUserSelect = {
+    id: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+    role: true,
+    status: true,
+    subscriptionTier: true,
+    profileImage: true,
+    phone: true,
+    country: true,
+    city: true,
+    bio: true,
+    lastLoginAt: true,
+    emailVerifiedAt: true,
+    createdAt: true,
+    updatedAt: true,
+    dateOfBirth: true,
+    preferences: true,
+    passwordHash: true
+  } as const;
+
   /**
    * Register a new user
    */
@@ -135,8 +157,9 @@ export class AuthService {
    */
   static async checkAccountExistence(email: string): Promise<{ exists: boolean; loginMethod?: 'GOOGLE' | 'PASSWORD' }> {
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const user = await prisma.user.findUnique({
-        where: { email: email.toLowerCase() },
+        where: { email: normalizedEmail },
         select: { id: true, passwordHash: true }
       });
 
@@ -701,10 +724,12 @@ export class AuthService {
     error?: { message: string; code?: string };
   }> {
     try {
+      const startedAt = Date.now();
+      const normalizedEmail = data.email.trim().toLowerCase();
       // Verify Google ID token (simplified for now)
       const googleUser = await this.verifyGoogleToken(data.idToken);
 
-      if (!googleUser || googleUser.email !== data.email) {
+      if (!googleUser || googleUser.email?.toLowerCase() !== normalizedEmail) {
         logger.warn('Google token verification failed', { email: data.email });
         return {
           success: false,
@@ -717,7 +742,8 @@ export class AuthService {
 
       // Check if user already exists
       let user = await prisma.user.findUnique({
-        where: { email: data.email.toLowerCase() }
+        where: { email: normalizedEmail },
+        select: AuthService.authUserSelect
       });
 
       let isNewUser = false;
@@ -728,7 +754,7 @@ export class AuthService {
         // Create new user
         user = await prisma.user.create({
           data: {
-            email: data.email.toLowerCase(),
+            email: normalizedEmail,
             firstName,
             lastName,
             passwordHash: '', // No password for Google auth users
@@ -738,7 +764,8 @@ export class AuthService {
             profileImage: data.profileImage,
             emailVerifiedAt: new Date(), // Google accounts are pre-verified
             lastLoginAt: new Date()
-          }
+          },
+          select: AuthService.authUserSelect
         });
 
         isNewUser = true;
@@ -753,7 +780,8 @@ export class AuthService {
           data: {
             lastLoginAt: new Date(),
             ...(data.profileImage && { profileImage: data.profileImage })
-          }
+          },
+          select: AuthService.authUserSelect
         });
 
         logger.info('User logged in successfully with Google', {
@@ -810,6 +838,12 @@ export class AuthService {
           deviceType: 'OTHER', 
           lastUsedAt: new Date()
         }
+      });
+
+      logger.info('Google authentication pipeline completed', {
+        userId: user.id,
+        isNewUser,
+        durationMs: Date.now() - startedAt
       });
 
       // Convert to UserProfile (exclude passwordHash)
