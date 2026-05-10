@@ -95,12 +95,35 @@ const parseOrigins = (origins: string | undefined): string[] => {
   return origins.split(',').map(o => o.trim()).filter(Boolean);
 };
 
+// Dev Vercel deployments
+const devVercelUrls = [
+  'https://aura-admin-dev.vercel.app',
+  'https://auratcf-manager-frontend.vercel.app',
+  'https://aura-stud-dev.vercel.app',
+];
+
+// Production Vercel deployments
+const prodVercelUrls = [
+  'https://aura-admin-platform.vercel.app',
+  'https://aura-manager-platform.vercel.app',
+  'https://aura-student-platform.vercel.app',
+];
+
+// Local development ports for all three apps
+const localDevUrls = [
+  'http://localhost:3000',  // student-app default
+  'http://localhost:3001',  // manager-app default
+  'http://localhost:3002',  // admin-app default
+];
+
 const allowedOrigins = [
-  'http://localhost:3000',  // Local development
+  ...localDevUrls,
+  ...devVercelUrls,
+  ...prodVercelUrls,
   ...parseOrigins(config.corsOrigin),
   ...parseOrigins(process.env.FRONTEND_URL),
-  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,  // Vercel preview deployments
-  process.env.NEXT_PUBLIC_VERCEL_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}` : null,  // Vercel production URL
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,  // Dynamic Vercel preview
+  process.env.NEXT_PUBLIC_VERCEL_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}` : null,
 ].filter(Boolean) as string[];
 
 app.use(cors({

@@ -38,13 +38,32 @@ class APIGateway {
       next();
     });
 
-    // CORS handling
+    // CORS handling - All Vercel dev/prod URLs and local dev ports
+    const devVercelUrls = [
+      'https://aura-admin-dev.vercel.app',
+      'https://auratcf-manager-frontend.vercel.app',
+      'https://aura-stud-dev.vercel.app',
+    ];
+    const prodVercelUrls = [
+      'https://aura-admin-platform.vercel.app',
+      'https://aura-manager-platform.vercel.app',
+      'https://aura-student-platform.vercel.app',
+    ];
+    const localDevUrls = [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      'http://localhost:3002',
+    ];
+
     this.app.use((req, res, next) => {
       const allowedOrigins = [
+        ...localDevUrls,
+        ...devVercelUrls,
+        ...prodVercelUrls,
         config.corsOrigin,
         process.env.FRONTEND_URL,
-        'http://localhost:3000',
-        'http://localhost:3001'
+        process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+        process.env.NEXT_PUBLIC_VERCEL_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}` : null,
       ].filter(Boolean);
 
       const origin = req.headers.origin;

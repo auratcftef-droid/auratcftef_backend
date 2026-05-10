@@ -39,9 +39,35 @@ class ChatRoomService {
   private userSockets: Map<string, string> = new Map(); // userId -> socketId
 
   initialize(server: HTTPServer) {
+    // All allowed origins for Socket.IO CORS
+    const devVercelUrls = [
+      'https://aura-admin-dev.vercel.app',
+      'https://auratcf-manager-frontend.vercel.app',
+      'https://aura-stud-dev.vercel.app',
+    ];
+    const prodVercelUrls = [
+      'https://aura-admin-platform.vercel.app',
+      'https://aura-manager-platform.vercel.app',
+      'https://aura-student-platform.vercel.app',
+    ];
+    const localDevUrls = [
+      'http://localhost:3000',
+      'http://localhost:3001',
+      'http://localhost:3002',
+    ];
+    const socketOrigins = [
+      ...localDevUrls,
+      ...devVercelUrls,
+      ...prodVercelUrls,
+      process.env.CORS_ORIGIN,
+      process.env.FRONTEND_URL,
+      process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+      process.env.NEXT_PUBLIC_VERCEL_URL ? `https://${process.env.NEXT_PUBLIC_VERCEL_URL}` : null,
+    ].filter(Boolean) as string[];
+
     this.io = new SocketIOServer(server, {
       cors: {
-        origin: process.env.CORS_ORIGIN || "http://localhost:3000",
+        origin: socketOrigins,
         methods: ["GET", "POST"],
         credentials: true
       }
