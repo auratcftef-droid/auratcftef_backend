@@ -126,7 +126,7 @@ router.get('/questions', authenticate, async (req: Request, res: Response, next:
  * @desc Start a simulation session
  * @access Private
  */
-router.post('/:id/start', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:id/start', authenticate, requireQuota('TCF_TEF'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const userId = req.user!.userId;
@@ -822,7 +822,7 @@ router.get('/level-history', authenticate, async (req: Request, res: Response, n
  * @desc Start a simulation session
  * @access Private
  */
-router.post('/:id/start', authenticate, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:id/start', authenticate, requireQuota('TCF_TEF'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const userId = req.user!.userId;

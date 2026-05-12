@@ -80,6 +80,7 @@ router.delete('/:testId',
  */
 router.post('/:testId/start',
   authenticate,
+  requireQuota('TEST'),
   validateParams({ testId: commonSchemas.id }),
   TestController.startTest
 );

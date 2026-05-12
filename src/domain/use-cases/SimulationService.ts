@@ -3,6 +3,7 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { logger } from '@shared/utils/logger';
 import { ValidationError, NotFoundError } from '@shared/utils/errors';
 import { EventEmailService } from './EventEmailService';
+import { cacheService } from './CacheService';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'AIzaSyBIXbgZ3EE043v9RLa0Z_h93-BArAF-Hr4');
 
@@ -488,25 +489,30 @@ export class SimulationService {
       });
 
       // Get user info for email
-      const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { email: true, firstName: true }
-      });
-
-      // Send completion email
-      if (user) {
-        await EventEmailService.handleTestCompletion({
-          userId,
-          testId: sessionId,
-          email: user.email,
-          firstName: user.firstName,
-          testName: `Simulation ${simulation.type} - ${simulation.level}`,
-          score,
-          totalQuestions: questions.length,
-          percentage,
-          level: levelAchieved
+      try {
+        const user = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true, firstName: true }
         });
+
+        if (user) {
+          await EventEmailService.handleTestCompletion({
+            userId,
+            testId: sessionId,
+            email: user.email,
+            firstName: user.firstName,
+            testName: `Simulation ${simulation.type} - ${simulation.level}`,
+            score,
+            totalQuestions: questions.length,
+            percentage,
+            level: levelAchieved
+          });
+        }
+      } catch (emailError) {
+        logger.warn('Failed to send completion email', { emailError });
       }
+
+      await cacheService.delete(`dashboard:user:${userId}`);
 
       logger.info('Simulation completed', {
         sessionId,
@@ -517,13 +523,7 @@ export class SimulationService {
         levelAchieved
       });
 
-      return {
-        score,
-        maxScore,
-        percentage,
-        levelAchieved,
-        results
-      };
+      return { score, maxScore, percentage, levelAchieved, results };
     } catch (error) {
       logger.error('Failed to complete simulation', { sessionId, userId, error });
       throw error;

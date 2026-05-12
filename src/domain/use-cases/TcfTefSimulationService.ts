@@ -4,6 +4,7 @@ const { PrismaClient } = require('@prisma/client');
 import geminiApiManager from '@shared/utils/geminiApiManager';
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');
+const { cacheService } = require('@domain/use-cases/CacheService');
 
 class TCFTEFSimulationService {
   /**
@@ -326,6 +327,10 @@ class TCFTEFSimulationService {
         }
       } catch (emailError) {
         logger.warn('Failed to send completion email', { emailError });
+      }
+
+      if (cacheService) {
+        await cacheService.delete(`dashboard:user:${userId}`);
       }
 
       logger.info('TCF/TEF simulation completed', {

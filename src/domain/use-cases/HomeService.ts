@@ -1,7 +1,46 @@
 import { prisma } from '@infrastructure/prisma/connection'
 import { logger } from '@shared/utils/logger'
 import { AIService } from './AiService'
+import { UsageTracker } from './subscriptions/UsageTracker'
+import { cacheService } from './CacheService'
 // Updated for timeRemaining support
+
+export interface LearningProfile {
+  overallLevel: string
+  testsTaken: number
+  strongAreas: Array<{
+    category: string
+    score: number
+    trend: 'up' | 'down' | 'stable'
+    testsCount: number
+  }>
+  weakAreas: Array<{
+    category: string
+    score: number
+    trend: 'up' | 'down' | 'stable'
+    testsCount: number
+    priority: 'high' | 'medium'
+  }>
+  moderateAreas: Array<{
+    category: string
+    score: number
+    trend: 'up' | 'down' | 'stable'
+    testsCount: number
+  }>
+  aiRecommendations: Array<{
+    title: string
+    description: string
+    actionType: string
+    targetCategory: string
+    estimatedTime: string
+    priority: string
+    reasoning: string
+  }>
+  focusArea: string
+  encouragement: string
+  lastActivityDate: string | null
+  studyTimeTotal: string
+}
 
 export interface DashboardData {
   user: {
@@ -13,6 +52,9 @@ export interface DashboardData {
     subscriptionTier: string
     profileImage?: string
     createdAt: string
+    totalXP: number
+    weeklyXP: number
+    monthlyXP: number
   }
   analytics: {
     weeklyProgress: number
@@ -38,6 +80,8 @@ export interface DashboardData {
     date: string
     timezone: string
   }
+  learningProfile: LearningProfile | null
+  subscriptionUsage: any | null
 }
 
 export interface AIMessages {
@@ -60,6 +104,12 @@ export class HomeService {
   // Get comprehensive dashboard data - OPTIMIZED
   static async getDashboardData(userId: string): Promise<DashboardData> {
     try {
+      const cacheKey = `dashboard:user:${userId}`
+      const cached = await cacheService.get<DashboardData>(cacheKey)
+      if (cached) {
+        return cached
+      }
+
       // Get user data with minimal fields
       const user = await prisma.user.findUnique({
         where: { id: userId },
@@ -72,7 +122,10 @@ export class HomeService {
           subscriptionTier: true,
           profileImage: true,
           createdAt: true,
-          country: true // Include country for timezone
+          country: true, // Include country for timezone
+          totalXP: true,
+          weeklyXP: true,
+          monthlyXP: true
         }
       })
 
@@ -81,14 +134,18 @@ export class HomeService {
       }
 
       // Get essential data in parallel with minimal queries
-      const [analytics, studySession, daysOnPlatform, regionalTime] = await Promise.all([
+      const [analytics, studySession, daysOnPlatform, regionalTime, subscriptionUsage] = await Promise.all([
         this.getAnalyticsDataOptimized(userId),
         this.getStudySessionDataOptimized(userId),
         this.getDaysOnPlatform(userId),
-        this.getRegionalTimeDataOptimized(user?.country || 'Canada')
+        this.getRegionalTimeDataOptimized(user?.country || 'Canada'),
+        UsageTracker.getUsageSummary(userId).catch((err: any) => {
+          logger.error('Failed to get subscription usage for dashboard', { userId, error: err.message })
+          return null
+        })
       ])
 
-      return {
+      const result: DashboardData = {
         user: {
           ...user,
           createdAt: user.createdAt.toISOString()
@@ -96,8 +153,13 @@ export class HomeService {
         analytics,
         studySession,
         daysOnPlatform,
-        regionalTime
+        regionalTime,
+        learningProfile: analytics.learningProfile,
+        subscriptionUsage
       }
+
+      await cacheService.set(cacheKey, result, 30_000) // Cache for 30 seconds
+      return result
     } catch (error) {
       logger.error('Error getting dashboard data:', error)
       throw error
@@ -271,6 +333,8 @@ export class HomeService {
         }
       })
 
+      await cacheService.delete(`dashboard:user:${userId}`)
+
       return {
         isActive: true,
         startedAt: session.startedAt.toISOString(),
@@ -306,6 +370,8 @@ export class HomeService {
         data: { completedAt: new Date() }
       })
 
+      await cacheService.delete(`dashboard:user:${userId}`)
+
       return {
         isActive: false,
         message: 'Study session stopped successfully'
@@ -327,6 +393,8 @@ export class HomeService {
         },
         data: { completedAt: new Date() }
       })
+
+      await cacheService.delete(`dashboard:user:${userId}`)
 
       return {
         isActive: false,
@@ -455,18 +523,24 @@ export class HomeService {
   private static async getAnalyticsDataOptimized(userId: string) {
     try {
       // Single query to get test results and sessions
-      const [testResults, weeklySessions] = await Promise.all([
+      const [testResults, weeklyStudySessions, allSimulations] = await Promise.all([
         prisma.testAttempt.findMany({
           where: {
             userId,
             status: 'COMPLETED'
           },
+          include: {
+            test: {
+              select: { category: true, type: true }
+            }
+          },
           orderBy: { completedAt: 'desc' },
-          take: 5 // Reduced from 10
+          take: 50
         }),
         prisma.simulation.findMany({
           where: {
             userId,
+            type: 'study',
             startedAt: {
               gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // Last 7 days
             }
@@ -475,6 +549,19 @@ export class HomeService {
             startedAt: true,
             completedAt: true
           }
+        }),
+        prisma.simulation.findMany({
+          where: {
+            userId,
+            type: 'study',
+            completedAt: { not: null }
+          },
+          select: {
+            startedAt: true,
+            completedAt: true
+          },
+          orderBy: { startedAt: 'desc' },
+          take: 100
         })
       ])
 
@@ -484,7 +571,7 @@ export class HomeService {
         ? Math.round(testResults.reduce((sum, result) => sum + (result.score || 0), 0) / testResults.length)
         : 0
 
-      const totalStudyTime = weeklySessions.reduce((total, session) => {
+      const totalStudyTime = weeklyStudySessions.reduce((total, session) => {
         if (session.completedAt && session.startedAt) {
           return total + (session.completedAt.getTime() - session.startedAt.getTime())
         }
@@ -507,23 +594,24 @@ export class HomeService {
         }
       }
 
-      // Fetch real strengths, weaknesses, and recommendations from the latest LevelAssessment
-      const latestAssessment = await prisma.levelAssessment.findFirst({
-        where: { userId },
-        orderBy: { createdAt: 'desc' }
-      })
+      // Compute learning profile from test data
+      const learningProfile = await this.computeLearningProfile(userId, testResults, allSimulations, averageScore)
 
-      const weakAreas = latestAssessment?.weaknesses || []
-      const strongAreas = latestAssessment?.strengths || []
+      // Legacy compatibility: derive simple string arrays from profile
+      const strongAreas = learningProfile ? learningProfile.strongAreas.map(a => a.category) : []
+      const weakAreas = learningProfile ? learningProfile.weakAreas.map(a => a.category) : []
 
-      // Map recommendations to structured objects for the dashboard
-      const nextRecommendations = (latestAssessment?.recommendations || []).map((rec, index) => ({
-        id: `rec-${index}`,
-        title: rec,
-        type: rec.toLowerCase().includes('test') ? 'test' : rec.toLowerCase().includes('cours') ? 'course' : 'activity',
-        difficulty: latestAssessment?.determinedLevel || 'A1',
-        time: '15-20 min'
-      }))
+      // Map AI recommendations to legacy format
+      const nextRecommendations = learningProfile
+        ? learningProfile.aiRecommendations.map((rec, index) => ({
+            id: `rec-${index}`,
+            title: rec.title,
+            type: rec.actionType,
+            difficulty: learningProfile.overallLevel,
+            time: rec.estimatedTime,
+            description: rec.description
+          }))
+        : []
 
       return {
         weeklyProgress,
@@ -534,7 +622,8 @@ export class HomeService {
         timeStudied,
         weakAreas,
         strongAreas,
-        nextRecommendations
+        nextRecommendations,
+        learningProfile
       }
     } catch (error) {
       logger.error('Error getting analytics data:', error)
@@ -547,9 +636,219 @@ export class HomeService {
         timeStudied: '0h 0m',
         weakAreas: [],
         strongAreas: [],
-        nextRecommendations: []
+        nextRecommendations: [],
+        learningProfile: null
       }
     }
+  }
+
+  // Compute student learning profile from test attempts
+  private static async computeLearningProfile(userId: string, testResults: any[], allStudySessions: any[], averageScore: number) {
+    if (testResults.length === 0) {
+      return null
+    }
+
+    // Group by category and calculate averages
+    const categoryData: Record<string, { scores: number[]; dates: Date[] }> = {}
+
+    testResults.forEach((result) => {
+      const category = result.test?.category || 'General'
+      if (!categoryData[category]) {
+        categoryData[category] = { scores: [], dates: [] }
+      }
+      categoryData[category].scores.push(result.score || 0)
+      if (result.completedAt) {
+        categoryData[category].dates.push(new Date(result.completedAt))
+      }
+    })
+
+    // Calculate per-category stats
+    const categoryStats = Object.entries(categoryData).map(([category, data]) => {
+      const avg = data.scores.reduce((s, v) => s + v, 0) / data.scores.length
+      // Trend: compare last 3 avg vs first 3 avg
+      const lastScores = data.scores.slice(0, Math.min(3, data.scores.length))
+      const firstScores = data.scores.slice(-Math.min(3, data.scores.length))
+      const lastAvg = lastScores.reduce((s, v) => s + v, 0) / lastScores.length
+      const firstAvg = firstScores.reduce((s, v) => s + v, 0) / firstScores.length
+      const diff = lastAvg - firstAvg
+      const trend: 'up' | 'down' | 'stable' = diff > 5 ? 'up' : diff < -5 ? 'down' : 'stable'
+
+      return {
+        category,
+        score: Math.round(avg),
+        trend,
+        testsCount: data.scores.length
+      }
+    })
+
+    // Sort by score
+    categoryStats.sort((a, b) => b.score - a.score)
+
+    const strongAreas = categoryStats.filter(c => c.score >= 70)
+    const weakAreas = categoryStats.filter(c => c.score < 50).map(c => ({ ...c, priority: c.score < 35 ? 'high' as const : 'medium' as const }))
+    const moderateAreas = categoryStats.filter(c => c.score >= 50 && c.score < 70)
+
+    // Determine overall level from best assessment or average
+    let overallLevel = 'B1'
+    const levelAssessment = await prisma.levelAssessment.findFirst({
+      where: { userId },
+      orderBy: { createdAt: 'desc' }
+    })
+    if (levelAssessment?.determinedLevel) {
+      overallLevel = levelAssessment.determinedLevel
+    } else if (averageScore > 0) {
+      // Infer level from average score
+      if (averageScore >= 90) overallLevel = 'C2'
+      else if (averageScore >= 80) overallLevel = 'C1'
+      else if (averageScore >= 70) overallLevel = 'B2'
+      else if (averageScore >= 60) overallLevel = 'B1'
+      else if (averageScore >= 45) overallLevel = 'A2'
+      else overallLevel = 'A1'
+    }
+
+    // Total study time
+    const totalStudyMs = allStudySessions.reduce((total, session) => {
+      if (session.completedAt && session.startedAt) {
+        return total + (session.completedAt.getTime() - session.startedAt.getTime())
+      }
+      return total
+    }, 0)
+
+    // Last activity date
+    const lastActivityDate = testResults.length > 0 && testResults[0].completedAt
+      ? new Date(testResults[0].completedAt).toISOString()
+      : null
+
+    const profile: LearningProfile = {
+      overallLevel,
+      testsTaken: testResults.length,
+      strongAreas,
+      weakAreas,
+      moderateAreas,
+      aiRecommendations: [],
+      focusArea: weakAreas.length > 0 ? weakAreas[0].category : 'General',
+      encouragement: '',
+      lastActivityDate,
+      studyTimeTotal: this.formatDuration(totalStudyMs)
+    }
+
+    // Generate AI recommendations
+    try {
+      const aiRecs = await this.generateAIRecommendations(profile)
+      profile.aiRecommendations = aiRecs.recommendations
+      profile.encouragement = aiRecs.encouragement
+    } catch (err: any) {
+      logger.error('AI recommendation generation failed, using fallback', { userId, error: err.message })
+      profile.aiRecommendations = this.fallbackRecommendations(profile)
+      profile.encouragement = this.fallbackEncouragement(profile)
+    }
+
+    return profile
+  }
+
+  // Generate AI-powered personalized recommendations
+  private static async generateAIRecommendations(profile: LearningProfile): Promise<any> {
+    const prompt = `Vous etes un coach d'apprentissage francais expert. Analysez ce profil eleve et generez des recommandations PERSONNALISEES et ACTIONNABLES.
+
+PROFIL ELEVE:
+- Niveau global: ${profile.overallLevel}
+- Tests completes: ${profile.testsTaken}
+- Temps d'etude total: ${profile.studyTimeTotal}
+
+PERFORMANCES PAR CATEGORIE:
+${profile.strongAreas.map(c => `- ${c.category}: ${c.score}% (${c.testsCount} tests, tendance: ${c.trend})`).join('\n')}
+${profile.weakAreas.map(c => `- ${c.category}: ${c.score}% (${c.testsCount} tests, tendance: ${c.trend})`).join('\n')}
+${profile.moderateAreas.map(c => `- ${c.category}: ${c.score}% (${c.testsCount} tests, tendance: ${c.trend})`).join('\n')}
+
+FORCES: ${profile.strongAreas.map(a => a.category).join(', ') || 'Aucune encore'}
+FAIBLESSES: ${profile.weakAreas.map(a => a.category).join(', ') || 'Aucune'}
+
+INSTRUCTIONS:
+1. Generez 3 recommandations MAXIMUM
+2. Chaque recommandation doit etre SPECIFIQUE (pas de "pratiquez plus")
+3. Pour chaque faiblesse, proposez une action concrete avec ressource
+4. Une recommandation peut suggerer un cours, un test, ou une pratique
+5. Incluez le temps estime pour chaque recommandation
+6. Repondez UNIQUEMENT en JSON valide
+
+REPONSE EN JSON:
+{
+  "recommendations": [
+    {
+      "title": "Titre court et motivant",
+      "description": "Explication specifique de pourquoi et comment",
+      "actionType": "course|test|practice|simulation|review",
+      "targetCategory": "GRAMMAR|LISTENING|READING|WRITING|SPEAKING|VOCABULARY",
+      "estimatedTime": "15-20 min",
+      "priority": "high|medium|low",
+      "reasoning": "Pourquoi cette reco pour cet eleve specifique"
+    }
+  ],
+  "encouragement": "Message motivant personnalise base sur les forces"
+}`
+
+    const aiResponse = await AIService.generateContent(prompt)
+    const cleaned = aiResponse.trim().replace(/^```json\n?/, '').replace(/```$/, '').trim()
+    const parsed = JSON.parse(cleaned)
+
+    return {
+      recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations : [],
+      encouragement: parsed.encouragement || 'Continuez vos efforts !'
+    }
+  }
+
+  // Fallback recommendations when AI fails
+  private static fallbackRecommendations(profile: LearningProfile): any[] {
+    const recs: any[] = []
+
+    if (profile.weakAreas.length > 0) {
+      const weakest = profile.weakAreas.sort((a, b) => a.score - b.score)[0]
+      recs.push({
+        title: `Renforcez ${weakest.category}`,
+        description: `Votre score de ${weakest.score}% en ${weakest.category} est en dessous de la moyenne. Concentrez-vous sur les exercices de cette categorie.`,
+        actionType: 'practice',
+        targetCategory: weakest.category,
+        estimatedTime: '20-30 min',
+        priority: 'high',
+        reasoning: `Priorite sur la faiblesse la plus critique (${weakest.score}%)`
+      })
+    }
+
+    if (profile.moderateAreas.length > 0) {
+      const moderate = profile.moderateAreas[0]
+      recs.push({
+        title: `Consolidez ${moderate.category}`,
+        description: `Vous progressez bien (${moderate.score}%). Quelques exercices supplementaires vous feront passer le cap des 70%.`,
+        actionType: 'test',
+        targetCategory: moderate.category,
+        estimatedTime: '15-20 min',
+        priority: 'medium',
+        reasoning: `Zone de progression rapide vers les 70%`
+      })
+    }
+
+    if (profile.strongAreas.length > 0) {
+      const strong = profile.strongAreas[0]
+      recs.push({
+        title: `Maintenez ${strong.category}`,
+        description: `Excellent score de ${strong.score}% ! Essayez un test de niveau superieur pour vous challenger.`,
+        actionType: 'test',
+        targetCategory: strong.category,
+        estimatedTime: '25-30 min',
+        priority: 'low',
+        reasoning: `Consolider un point fort en augmentant la difficulte`
+      })
+    }
+
+    return recs
+  }
+
+  private static fallbackEncouragement(profile: LearningProfile): string {
+    if (profile.strongAreas.length > 0) {
+      const best = profile.strongAreas[0]
+      return `Votre progression en ${best.category} est remarquable (${best.score}%). Concentrez vos efforts sur ${profile.focusArea} pour atteindre un niveau equilibre.`
+    }
+    return 'Chaque test vous rapproche de vos objectifs. Continuez !'
   }
 
   // Get analytics data - ORIGINAL (kept for reference)

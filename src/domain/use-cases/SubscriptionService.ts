@@ -45,7 +45,14 @@ export class SubscriptionService {
               billingCycle: plan.billingCycle,
               features: plan.features,
               limitations: plan.limitations || [],
-              isPopular: plan.isPopular
+              isPopular: plan.isPopular,
+              maxVoiceSims: plan.maxVoiceSims,
+              maxImmSims: plan.maxImmSims,
+              maxTcfTefSims: plan.maxTcfTefSims,
+              maxTests: plan.maxTests,
+              maxLiveSessions: plan.maxLiveSessions,
+              maxAiMessages: (plan as any).maxAiMessages,
+              maxCourses: plan.maxCourses
             }));
         }
       } catch (dbError: any) {
@@ -71,14 +78,16 @@ export class SubscriptionService {
             '1 simulation immigration',
             '1 simulation TCF/TEF',
             '1 test blanc',
-            '1 session live'
+            '1 session live',
+            '30 messages IA'
           ],
           maxVoiceSims: 1,
           maxImmSims: 1,
           maxTcfTefSims: 1,
           maxTests: 1,
           maxLiveSessions: 1,
-          maxCourses: null // Handled directly in course logic via requiredTier
+          maxAiMessages: 30,
+          maxCourses: null
         },
         {
           id: 'essential',
@@ -87,23 +96,25 @@ export class SubscriptionService {
           description: 'Base pour démarrer (A1-B1)',
           descriptionEn: 'Basics to get started (A1-B1)',
           tier: SubscriptionTier.ESSENTIAL,
-          price: 4500,
+          price: 15000,
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
             'Cours A1-B1',
-            '3 simulations vocales par mois',
-            '3 simulations immigration par mois',
+            '10 simulations vocales par mois',
+            '10 simulations immigration par mois',
             '5 simulations TCF/TEF par mois',
-            '10 tests blancs par mois',
-            '1 session live par jour (30/mois)',
+            '15 tests blancs par mois',
+            '30 sessions live par mois',
+            '150 messages IA par mois',
             'Support par email'
           ],
-          maxVoiceSims: 3,
-          maxImmSims: 3,
+          maxVoiceSims: 10,
+          maxImmSims: 10,
           maxTcfTefSims: 5,
-          maxTests: 10,
-          maxLiveSessions: 30, // Approx 1 per day for a month
+          maxTests: 15,
+          maxLiveSessions: 30,
+          maxAiMessages: 150,
           maxCourses: null
         },
         {
@@ -113,23 +124,25 @@ export class SubscriptionService {
           description: 'Tout inclus pour réussir (A1-C2)',
           descriptionEn: 'All-inclusive for success (A1-C2)',
           tier: SubscriptionTier.PREMIUM,
-          price: 9500,
+          price: 35000,
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
             'Cours complets (A1–C2)',
-            '15 simulations vocales par mois',
-            '15 simulations immigration par mois',
-            '30 simulations TCF/TEF par mois',
-            'Tests blancs illimités',
+            '25 simulations vocales par mois',
+            '25 simulations immigration par mois',
+            '25 simulations TCF/TEF par mois',
+            '30 tests blancs par mois',
             'Sessions live illimitées',
+            '200 messages IA par mois',
             'Support prioritaire'
           ],
-          maxVoiceSims: 15,
-          maxImmSims: 15,
-          maxTcfTefSims: 30,
-          maxTests: 99999, // practically unlimited
-          maxLiveSessions: 99999,
+          maxVoiceSims: 25,
+          maxImmSims: 25,
+          maxTcfTefSims: 25,
+          maxTests: 30,
+          maxLiveSessions: -1,
+          maxAiMessages: 200,
           maxCourses: null,
           isPopular: true
         },
@@ -140,23 +153,25 @@ export class SubscriptionService {
           description: 'Pour objectifs intensifs',
           descriptionEn: 'For intensive goals',
           tier: SubscriptionTier.PRO,
-          price: 14500,
+          price: 55000,
           currency: 'FCFA',
           billingCycle: 'monthly',
           features: [
             'Cours complets (A1–C2) + 1-on-1',
-            '23 simulations vocales par mois',
-            '25 simulations immigration par mois',
-            '60 simulations TCF/TEF par mois',
-            'Tests blancs illimités',
+            '35 simulations vocales par mois',
+            '35 simulations immigration par mois',
+            '45 simulations TCF/TEF par mois',
+            '50 tests blancs par mois',
             'Sessions live illimitées',
+            '250 messages IA par mois',
             'Garantie de réussite'
           ],
-          maxVoiceSims: 23,
-          maxImmSims: 25,
-          maxTcfTefSims: 60,
-          maxTests: 99999,
-          maxLiveSessions: 99999,
+          maxVoiceSims: 35,
+          maxImmSims: 35,
+          maxTcfTefSims: 45,
+          maxTests: 50,
+          maxLiveSessions: -1,
+          maxAiMessages: 250,
           maxCourses: null
         }
       ];

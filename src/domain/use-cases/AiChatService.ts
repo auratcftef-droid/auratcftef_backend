@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@shared/utils/logger'
 // AI Chat Service for handling chat functionality
 import { AIService } from './AiService'
+import { UsageTracker } from './subscriptions/UsageTracker'
 import QuestionBankService from './QuestionBankService'
 
 interface ChatContext {
@@ -29,6 +30,12 @@ export class AiChatService {
     context: ChatContext
   ): Promise<ChatResponse> {
     try {
+      // Check AI message quota before processing
+      const hasQuota = await UsageTracker.checkAndIncrement(userId, 'AI_MESSAGE');
+      if (!hasQuota) {
+        throw new Error("QUOTA_EXCEEDED: Vous avez atteint votre limite mensuelle de messages IA. Passez à un forfait supérieur pour continuer.")
+      }
+
       // Get user data to populate context if missing
       const user = await prisma.user.findUnique({
         where: { id: userId },

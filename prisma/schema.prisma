@@ -43,6 +43,7 @@ model User {
   monthlyTcfTefSims            Int                      @default(0)
   monthlyTests                 Int                      @default(0)
   monthlyVoiceSims             Int                      @default(0)
+  monthlyAiMessages            Int                      @default(0)
   usedFreeTrial                Boolean                  @default(false)
   twoFactorEnabled             Boolean                  @default(false)
   twoFactorSecret              String?
@@ -195,6 +196,7 @@ model SubscriptionPlan {
   maxImmSims      Int?
   maxTcfTefSims   Int?
   maxVoiceSims    Int?
+  maxAiMessages   Int?
 
   @@unique([tier, billingCycle])
   @@index([isActive, sortOrder])

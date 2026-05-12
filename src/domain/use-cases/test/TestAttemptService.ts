@@ -4,6 +4,7 @@ import { StartTestResponse, SubmitTestRequest } from '@shared/types';
 import { SubscriptionTier, TestAttemptStatus, TestStatus } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
 import { AIService } from '../AiService';
+import { cacheService } from '../CacheService';
 
 export class TestAttemptService {
     /**
@@ -153,6 +154,8 @@ export class TestAttemptService {
             }
 
             await prisma.testQuestionAnswer.createMany({ data: questionAnswers });
+
+            await cacheService.delete(`dashboard:user:${userId}`);
 
             await prisma.test.update({
                 where: { id: attempt.testId },

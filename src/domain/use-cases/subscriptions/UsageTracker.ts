@@ -1,9 +1,11 @@
 import { prisma } from '@infrastructure/prisma/connection';
 import { SubscriptionTier } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
+import { cacheService } from '@domain/use-cases/CacheService';
+import { SubscriptionService } from '@domain/use-cases/SubscriptionService';
 import cron from 'node-cron';
 
-export type QuotaCategory = 'VOICE' | 'IMMIGRATION' | 'TCF_TEF' | 'TEST' | 'LIVE_SESSION';
+export type QuotaCategory = 'VOICE' | 'IMMIGRATION' | 'TCF_TEF' | 'TEST' | 'LIVE_SESSION' | 'AI_MESSAGE';
 
 export class UsageTracker {
     /**
@@ -45,6 +47,7 @@ export class UsageTracker {
                             monthlyTcfTefSims: 0,
                             monthlyTests: 0,
                             monthlyLiveSessions: 0,
+                            monthlyAiMessages: 0,
                             monthlyResetDate: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
                         } as any
                     });
@@ -92,9 +95,9 @@ export class UsageTracker {
                     monthlyTcfTefSims: 0,
                     monthlyTests: 0,
                     monthlyLiveSessions: 0,
-                    // Set next reset date to 30 days from now
+                    monthlyAiMessages: 0,
                     monthlyResetDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-                }
+                } as any
             });
             logger.info(`Reset monthly quota counters for user ${userId}`);
         }
@@ -104,20 +107,20 @@ export class UsageTracker {
      * Gets the maximum limit for a specific category based on the user's tier
      */
     static async getPlanLimit(tier: SubscriptionTier, category: QuotaCategory): Promise<number | null> {
-        const plan = await prisma.subscriptionPlan.findFirst({
-            where: { tier, isActive: true },
-            orderBy: { createdAt: 'desc' } // Get latest active version of this tier
-        });
+        // Use SubscriptionService as single source of truth for plan limits
+        const plans = await SubscriptionService.getSubscriptionPlans();
+        const plan = plans.find((p: any) => p.tier === tier);
 
         if (!plan) return 0;
 
         const p = plan as any;
         switch (category) {
-            case 'VOICE': return p.maxVoiceSims;
-            case 'IMMIGRATION': return p.maxImmSims;
-            case 'TCF_TEF': return p.maxTcfTefSims;
-            case 'TEST': return p.maxTests;
-            case 'LIVE_SESSION': return p.maxLiveSessions;
+            case 'VOICE': return p.maxVoiceSims === -1 ? null : (p.maxVoiceSims ?? 0);
+            case 'IMMIGRATION': return p.maxImmSims === -1 ? null : (p.maxImmSims ?? 0);
+            case 'TCF_TEF': return p.maxTcfTefSims === -1 ? null : (p.maxTcfTefSims ?? 0);
+            case 'TEST': return p.maxTests === -1 ? null : (p.maxTests ?? 0);
+            case 'LIVE_SESSION': return p.maxLiveSessions === -1 ? null : (p.maxLiveSessions ?? 0);
+            case 'AI_MESSAGE': return p.maxAiMessages === -1 ? null : (p.maxAiMessages ?? 0);
             default: return 0;
         }
     }
@@ -164,6 +167,7 @@ export class UsageTracker {
                 case 'TCF_TEF': currentUsage = u.monthlyTcfTefSims || 0; break;
                 case 'TEST': currentUsage = u.monthlyTests || 0; break;
                 case 'LIVE_SESSION': currentUsage = u.monthlyLiveSessions || 0; break;
+                case 'AI_MESSAGE': currentUsage = u.monthlyAiMessages || 0; break;
             }
 
             if (currentUsage >= limit) {
@@ -179,12 +183,17 @@ export class UsageTracker {
                 case 'TCF_TEF': updateData.monthlyTcfTefSims = { increment: 1 }; break;
                 case 'TEST': updateData.monthlyTests = { increment: 1 }; break;
                 case 'LIVE_SESSION': updateData.monthlyLiveSessions = { increment: 1 }; break;
+                case 'AI_MESSAGE': updateData.monthlyAiMessages = { increment: 1 }; break;
             }
 
             await prisma.user.update({
                 where: { id: userId },
                 data: updateData
             });
+
+            // Invalidate cached usage summary and dashboard data
+            await cacheService.delete(`usage:summary:${userId}`);
+            await cacheService.deletePattern(`dashboard:*:${userId}`);
 
             return true;
         } catch (error) {
@@ -197,6 +206,12 @@ export class UsageTracker {
      * Fetch a summary of user's current usage vs limits (useful for frontend dashboard)
      */
     static async getUsageSummary(userId: string): Promise<any> {
+        const cacheKey = `usage:summary:${userId}`;
+        const cached = await cacheService.get<any>(cacheKey);
+        if (cached) {
+            return cached;
+        }
+
         await this.checkAndResetMonthlyCounters(userId);
 
         const user = await prisma.user.findUnique({
@@ -208,14 +223,15 @@ export class UsageTracker {
                 monthlyTcfTefSims: true,
                 monthlyTests: true,
                 monthlyLiveSessions: true,
+                monthlyAiMessages: true,
                 monthlyResetDate: true
-            }
+            } as any
         });
 
         if (!user) throw new Error('User not found');
 
-        const tier = user.subscriptionTier;
         const u = user as any;
+        const tier: SubscriptionTier = u.subscriptionTier;
 
         // Calculate usages
         const usage = {
@@ -243,10 +259,15 @@ export class UsageTracker {
                 used: u.monthlyLiveSessions || 0,
                 limit: await this.getPlanLimit(tier, 'LIVE_SESSION'),
                 remaining: Math.max(0, (await this.getPlanLimit(tier, 'LIVE_SESSION') || 0) - (u.monthlyLiveSessions || 0))
+            },
+            AI_MESSAGE: {
+                used: u.monthlyAiMessages || 0,
+                limit: await this.getPlanLimit(tier, 'AI_MESSAGE'),
+                remaining: Math.max(0, (await this.getPlanLimit(tier, 'AI_MESSAGE') || 0) - (u.monthlyAiMessages || 0))
             }
         };
 
-        return {
+        const result = {
             tier,
             resetDate: u.monthlyResetDate || new Date(),
             usage: {
@@ -279,8 +300,17 @@ export class UsageTracker {
                     limit: usage.LIVE_SESSION.limit,
                     percentage: usage.LIVE_SESSION.limit ? Math.round((usage.LIVE_SESSION.used / usage.LIVE_SESSION.limit) * 100) : 0,
                     remaining: usage.LIVE_SESSION.remaining
+                },
+                aiMessages: {
+                    used: usage.AI_MESSAGE.used,
+                    limit: usage.AI_MESSAGE.limit,
+                    percentage: usage.AI_MESSAGE.limit ? Math.round((usage.AI_MESSAGE.used / usage.AI_MESSAGE.limit) * 100) : 0,
+                    remaining: usage.AI_MESSAGE.remaining
                 }
             }
         };
+
+        await cacheService.set(cacheKey, result, 30_000); // Cache for 30 seconds
+        return result;
     }
 }
