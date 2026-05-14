@@ -98,6 +98,16 @@ export class StatisticsService {
             await require('./CacheService').cacheService.delete(CacheService.getUserStatsKey(userId));
             await require('./CacheService').cacheService.delete(CacheService.getDashboardKey(userId));
 
+            // Check streak achievements when streak increases
+            if (studyStreak.current > 0) {
+                try {
+                    const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService;
+                    await AchievementTriggerService.checkStreakAchievements(userId, studyStreak.current);
+                } catch (achievementError: any) {
+                    logger.error('Failed to check streak achievements', { userId, error: achievementError.message });
+                }
+            }
+
             logger.info('User statistics updated and cache invalidated', { userId });
             return updated;
         } catch (error: any) {

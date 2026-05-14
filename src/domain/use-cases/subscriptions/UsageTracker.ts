@@ -203,6 +203,41 @@ export class UsageTracker {
     }
 
     /**
+     * Increment quota without checking - used when simulation is completed
+     * This should only be called when a simulation status changes to COMPLETED
+     */
+    static async incrementQuota(userId: string, category: QuotaCategory): Promise<void> {
+        try {
+            await this.checkAndResetMonthlyCounters(userId);
+
+            // Increment usage
+            const updateData: any = {};
+            switch (category) {
+                case 'VOICE': updateData.monthlyVoiceSims = { increment: 1 }; break;
+                case 'IMMIGRATION': updateData.monthlyImmSims = { increment: 1 }; break;
+                case 'TCF_TEF': updateData.monthlyTcfTefSims = { increment: 1 }; break;
+                case 'TEST': updateData.monthlyTests = { increment: 1 }; break;
+                case 'LIVE_SESSION': updateData.monthlyLiveSessions = { increment: 1 }; break;
+                case 'AI_MESSAGE': updateData.monthlyAiMessages = { increment: 1 }; break;
+            }
+
+            await prisma.user.update({
+                where: { id: userId },
+                data: updateData
+            });
+
+            // Invalidate cached usage summary and dashboard data
+            await cacheService.delete(`usage:summary:${userId}`);
+            await cacheService.deletePattern(`dashboard:*:${userId}`);
+
+            logger.info(`Quota incremented for ${userId} in ${category}`);
+        } catch (error) {
+            logger.error('Failed to increment quota', { userId, category, error });
+            throw error;
+        }
+    }
+
+    /**
      * Fetch a summary of user's current usage vs limits (useful for frontend dashboard)
      */
     static async getUsageSummary(userId: string): Promise<any> {

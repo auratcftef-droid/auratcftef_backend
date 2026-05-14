@@ -1,7 +1,6 @@
 import express, { Request, Response, NextFunction } from 'express';
 import { prisma } from '@config/database';
 import { authenticate } from '@interfaces/http/middleware/auth';
-import { requireQuota } from '../middleware/requirePlan';
 import { LevelAssessmentService } from '@domain/use-cases/LevelAssessmentService';
 import { AITeacherFeedbackService } from '@domain/use-cases/AiTeacherFeedbackService';
 import { logger } from '@shared/utils/logger';
@@ -126,7 +125,7 @@ router.get('/questions', authenticate, async (req: Request, res: Response, next:
  * @desc Start a simulation session
  * @access Private
  */
-router.post('/:id/start', authenticate, requireQuota('TCF_TEF'), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:id/start', authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const userId = req.user!.userId;
@@ -822,7 +821,7 @@ router.get('/level-history', authenticate, async (req: Request, res: Response, n
  * @desc Start a simulation session
  * @access Private
  */
-router.post('/:id/start', authenticate, requireQuota('TCF_TEF'), async (req: Request, res: Response, next: NextFunction) => {
+router.post('/:id/start', authenticate, async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
     const userId = req.user!.userId;

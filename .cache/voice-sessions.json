@@ -20,6 +20,111 @@
       "lastPersistedAt": "2026-02-07T14:16:37.271Z",
       "askedQuestions": [],
       "questionResponses": []
+    },
+    {
+      "simulationId": "cmp4nari80001ziucomlsu4x4",
+      "userId": "cmhdm1gdg0001vfqk9ci80dd4",
+      "assistantId": "5f235a16-75f4-44fd-99af-494f02f38c70",
+      "callId": "pending_cmp4nari80001ziucomlsu4x4_1778712177170",
+      "voiceId": "france_male_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-05-13T22:42:57.650Z",
+      "lastPersistedAt": "2026-05-13T22:42:57.650Z",
+      "askedQuestions": [],
+      "questionResponses": []
+    },
+    {
+      "simulationId": "cmp4okv7q0003othc2527ii3l",
+      "userId": "cmhdm1gdg0001vfqk9ci80dd4",
+      "assistantId": "5f235a16-75f4-44fd-99af-494f02f38c70",
+      "callId": "pending_cmp4okv7q0003othc2527ii3l_1778715595042",
+      "voiceId": "france_male_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-05-13T23:39:55.447Z",
+      "lastPersistedAt": "2026-05-13T23:39:55.448Z",
+      "askedQuestions": [],
+      "questionResponses": []
+    },
+    {
+      "simulationId": "cmp53rlxy00038ng2sl5cb4v1",
+      "userId": "cmhdm1gdg0001vfqk9ci80dd4",
+      "assistantId": "5f235a16-75f4-44fd-99af-494f02f38c70",
+      "callId": "pending_cmp53rlxy00038ng2sl5cb4v1_1778739837150",
+      "voiceId": "france_male_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-05-14T06:23:57.551Z",
+      "lastPersistedAt": "2026-05-14T06:23:57.552Z",
+      "askedQuestions": [],
+      "questionResponses": []
+    },
+    {
+      "simulationId": "cmp54dadt000119e0678gykx1",
+      "userId": "cmhdm1gdg0001vfqk9ci80dd4",
+      "assistantId": "5f235a16-75f4-44fd-99af-494f02f38c70",
+      "callId": "pending_cmp54dadt000119e0678gykx1_1778740882203",
+      "voiceId": "france_male_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-05-14T06:41:22.561Z",
+      "lastPersistedAt": "2026-05-14T06:41:22.561Z",
+      "askedQuestions": [],
+      "questionResponses": []
+    },
+    {
+      "simulationId": "cmp5h2q6a0008nvkdsos8th14",
+      "userId": "cmhdm1gdg0001vfqk9ci80dd4",
+      "assistantId": "a4dd78e3-d879-4565-a812-d1aec2833f14",
+      "callId": "pending_cmp5h2q6a0008nvkdsos8th14_1778762196792",
+      "voiceId": "france_female_1",
+      "status": "ACTIVE",
+      "currentLevel": "A1",
+      "questionCount": 0,
+      "performanceScores": {
+        "fluency": [],
+        "grammar": [],
+        "vocabulary": [],
+        "pronunciation": [],
+        "coherence": []
+      },
+      "startTime": "2026-05-14T12:36:37.159Z",
+      "lastPersistedAt": "2026-05-14T12:36:37.159Z",
+      "askedQuestions": [],
+      "questionResponses": []
     }
   ]
 }

@@ -6,7 +6,6 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { JWTService } from '@shared/utils/jwt';
 import { authenticate, requireRole } from '@interfaces/http/middleware/auth';
 import { temporaryOrRegularAuth } from '@interfaces/http/middleware/temporaryAuth';
-import { requireQuota } from '../middleware/requirePlan'; // Added this import
 import voiceSimulationService from '@domain/use-cases/VoiceSimulationService';
 import questionBankService from '@domain/use-cases/QuestionBankService';
 import vapiService from '@domain/use-cases/VapiService';
@@ -526,19 +525,49 @@ router.post('/preview', async (req, res) => {
     // Use 11labs API to generate preview audio
     const elevenLabsApiKey = process.env.ELEVENLABS_API_KEY;
     if (!elevenLabsApiKey) {
-      console.error('❌ ELEVENLABS_API_KEY is not set! Voices will sound the same.');
-      // Fallback: Return text for browser TTS or use VAPI
+      // Try Azure TTS as fallback (uses the same voice IDs already configured)
+      const azureKey = process.env.AZURE_SPEECH_KEY;
+      const azureRegion = process.env.AZURE_SPEECH_REGION || 'eastus';
+      if (azureKey) {
+        try {
+          const ssml = `<speak version='1.0' xml:lang='fr-FR'><voice name='${voice.voiceId}'>${previewText}</voice></speak>`;
+          const azureResponse = await axios.post(
+            `https://${azureRegion}.tts.speech.microsoft.com/cognitiveservices/v1`,
+            ssml,
+            {
+              headers: {
+                'Ocp-Apim-Subscription-Key': azureKey,
+                'Content-Type': 'application/ssml+xml',
+                'X-Microsoft-OutputFormat': 'audio-16khz-128kbitrate-mono-mp3'
+              },
+              responseType: 'arraybuffer',
+              timeout: 15000
+            }
+          );
+          const audioBase64 = `data:audio/mpeg;base64,${Buffer.from(azureResponse.data).toString('base64')}`;
+          return res.json({
+            success: true,
+            data: { voiceId: voice.id, previewText, audioBase64, useBrowserTTS: false, gender: voice.gender, accent: voice.accent },
+            message: 'Preview audio generated via Azure TTS'
+          });
+        } catch (azureErr: any) {
+          console.warn('Azure TTS preview failed, falling back to browser TTS:', azureErr.message);
+        }
+      }
+      // Final fallback: browser TTS
       return res.json({
         success: true,
         data: {
           voiceId: voice.id,
           previewText,
-          audioUrl: null, // Browser will use SpeechSynthesis
+          audioUrl: null,
           voiceId_11labs: voice.voiceId,
           useBrowserTTS: true,
-          error: 'ELEVENLABS_API_KEY not configured'
+          gender: voice.gender,
+          accent: voice.accent,
+          error: 'No TTS provider configured'
         },
-        message: 'Preview ready (using browser TTS - configure ELEVENLABS_API_KEY for unique voices)'
+        message: 'Preview ready (using browser TTS)'
       });
     }
 
@@ -636,7 +665,6 @@ router.post('/preview', async (req, res) => {
 router.post(
   '/start',
   authenticate,
-  requireQuota('VOICE'),
   async (req: any, res: any, next: any) => {
     try {
       const { type, level, agentDifficulty, voicePreference } = req.body;
@@ -2505,6 +2533,37 @@ router.post('/start/:simulationId', temporaryOrRegularAuth('voice'), async (req,
       code: 'SIMULATION_START_ERROR',
       message: error.message || 'Failed to start simulation'
     });
+  }
+});
+
+// Anti-cheat event recording (tab switch, mic mute, etc.)
+// Best-effort logging - never fails the call if logging fails
+router.post('/cheat-event/:simulationId', temporaryOrRegularAuth('voice'), async (req, res) => {
+  try {
+    const { simulationId } = req.params;
+    const { type, count, timestamp } = req.body || {};
+    if (!type) return res.status(400).json({ success: false, message: 'type required' });
+
+    const sim = await prisma.voiceSimulation.findUnique({
+      where: { id: simulationId },
+      select: { resultsData: true }
+    });
+    if (!sim) return res.status(404).json({ success: false, message: 'Simulation not found' });
+
+    const existing = (sim.resultsData as any) || {};
+    const cheatEvents = Array.isArray(existing.cheatEvents) ? existing.cheatEvents : [];
+    cheatEvents.push({ type, count: count || 1, timestamp: timestamp || new Date().toISOString() });
+
+    await prisma.voiceSimulation.update({
+      where: { id: simulationId },
+      data: { resultsData: { ...existing, cheatEvents } as any }
+    });
+
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error('cheat-event logging failed:', error?.message);
+    // Never block the simulation - just acknowledge
+    return res.json({ success: false, message: 'logged-best-effort' });
   }
 });
 

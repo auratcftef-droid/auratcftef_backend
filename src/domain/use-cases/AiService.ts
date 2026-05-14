@@ -5,6 +5,8 @@ import { pusherService } from './PusherService'
 import { sanitizePrompt } from '@shared/utils/inputSanitizer'
 // Use Mistral AI for all question generation (questionnaire page)
 const mistralApiManager = require('@shared/utils/mistralApiManager').default || require('@shared/utils/mistralApiManager')
+// Import AssemblyAI at top level to avoid runtime import issues
+const { AssemblyAI } = require('assemblyai')
 
 export class AIService {
   /**
@@ -2138,8 +2140,7 @@ Réponds UNIQUEMENT avec le JSON valide.
         }
         console.log('🔗 Audio URL:', audioUrl);
 
-        // Import AssemblyAI SDK
-        const { AssemblyAI } = await import('assemblyai');
+        // Use AssemblyAI SDK (imported at top level)
         const client = new AssemblyAI({
           apiKey: process.env.ASSEMBLYAI_API_KEY
         });

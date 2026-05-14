@@ -2,6 +2,7 @@ import { prisma } from '@infrastructure/prisma/connection';
 import vapiService from '../../VapiService';
 import { VoiceSessionManager, SimulationSession } from './VoiceSessionManager';
 import { VoiceSimulationEmail } from './VoiceSimulationEmail';
+import { UsageTracker } from '../../subscriptions/UsageTracker';
 
 export class VoiceSimulationFlow {
     public static async updateCallId(simulationId: string, userId: string | null, callId: string, allowWithoutUser = false) {
@@ -67,8 +68,12 @@ export class VoiceSimulationFlow {
                     const updated = await tx.voiceSimulation.update({ where: { id: simulationId, status: 'SCHEDULED' }, data: { status: 'ACTIVE' } });
                     return { simulation: updated, resume: false, previousCallId: isPlaceholder ? sim.vapiSessionId : null };
                 }
-                if (sim.status === 'ACTIVE' && (!sim.vapiSessionId || isPlaceholder)) {
-                    return { simulation: sim, resume: true, previousCallId: isPlaceholder ? sim.vapiSessionId : null };
+                if (sim.status === 'ACTIVE') {
+                    // Allow restart regardless of whether a previous callId exists:
+                    // - No callId or placeholder: normal resume path
+                    // - Real callId: previous call was dropped/abandoned, clean it up and start fresh
+                    const previousCallId = sim.vapiSessionId || null;
+                    return { simulation: sim, resume: true, previousCallId };
                 }
                 throw new Error(`Invalid status: ${sim.status}`);
             }, { timeout: 10000, isolationLevel: 'Serializable' });
@@ -82,8 +87,10 @@ export class VoiceSimulationFlow {
             const progressiveQuestions = await vapiService.getProgressiveQuestions();
             let voiceId = (result.simulation.questionsData as any)?.voiceId;
             if (!voiceId) {
-                const voices = vapiService.getVoiceOptions().filter(v => v.gender === result.simulation.voicePreference);
-                voiceId = (voices.length ? voices : vapiService.getVoiceOptions())[Math.floor(Math.random() * voices.length)].id;
+                const matching = vapiService.getVoiceOptions().filter(v => v.gender === result.simulation.voicePreference);
+                const pool = (matching.length ? matching : vapiService.getVoiceOptions());
+                if (!pool.length) throw new Error('No voice options configured');
+                voiceId = pool[Math.floor(Math.random() * pool.length)]?.id;
             }
 
             let selectedVoice = vapiService.getVoiceById(voiceId) || vapiService.getVoiceOptions()[0];
@@ -91,10 +98,23 @@ export class VoiceSimulationFlow {
             if (!assistantId) throw new Error(`No assistantId for voice: ${voiceId}`);
 
             const { systemPrompt, tools } = vapiService.getVoiceSimulationConfig(progressiveQuestions);
+            // Override assistant-level defaults at call-start time. The frontend passes these to
+            // vapi.start() so VAPI applies them to this specific call.
+            // - silenceTimeoutSeconds: set to max so the call NEVER ends on student silence
+            //   (the AI is instructed in the prompt to re-engage gently if the student is quiet)
+            // - maxDurationSeconds: 600s = 10 minutes, matching the UI timer
             const overrides = {
-                model: { messages: [{ role: 'system', content: systemPrompt }], tools, temperature: 0.7, maxTokens: 150 },
+                model: {
+                    provider: 'openai',
+                    model: 'gpt-4o',
+                    messages: [{ role: 'system', content: systemPrompt }],
+                    tools,
+                    temperature: 0.7,
+                    maxTokens: 150
+                },
                 firstMessageMode: 'assistant-speaks-first-with-model-generated-message',
-                silenceTimeoutSeconds: 60, maxDurationSeconds: 600,
+                silenceTimeoutSeconds: 600,
+                maxDurationSeconds: 600,
                 transcriber: { provider: 'deepgram', model: 'nova-2', language: 'fr', smartFormat: true, endpointing: 300 }
             } as any;
 
@@ -110,12 +130,25 @@ export class VoiceSimulationFlow {
             VoiceSessionManager.setSession(simulationId, session);
             VoiceSessionManager.persistSessionsToDisk();
 
+            // Ensure duration is at least 600s (10 minutes) - guards against legacy data
+            const safeDuration = Math.max(result.simulation.duration || 600, 600);
             await prisma.voiceSimulation.update({
                 where: { id: simulationId },
-                data: { questionsData: { voiceId, voiceName: selectedVoice.name, ...progressiveQuestions } }
+                data: {
+                    questionsData: { voiceId, voiceName: selectedVoice.name, ...progressiveQuestions },
+                    duration: safeDuration
+                }
             });
 
-            return { simulation: result.simulation, call, assistant: { id: assistantId } };
+            // CRITICAL: return assistantOverrides so the frontend passes them to vapi.start().
+            // Without this, VAPI uses the assistant-level defaults (silenceTimeoutSeconds=30s)
+            // which causes calls to end after ~30 seconds of student silence.
+            return {
+                simulation: { ...result.simulation, duration: safeDuration },
+                call,
+                assistant: { id: assistantId },
+                assistantOverrides: overrides
+            };
         } catch (error) {
             console.error('Error starting simulation:', error);
             throw error;
@@ -124,16 +157,70 @@ export class VoiceSimulationFlow {
 
     public static async endSimulation(simulationId: string, callIdOverride?: string, clientTranscript?: string): Promise<any> {
         try {
-            const sim = await prisma.voiceSimulation.findUnique({ where: { id: simulationId }, select: { vapiSessionId: true } });
+            const sim = await prisma.voiceSimulation.findUnique({ where: { id: simulationId }, select: { vapiSessionId: true, userId: true } });
             if (!sim) throw new Error('Simulation not found');
 
             const session = VoiceSessionManager.getSession(simulationId);
             const callId = callIdOverride || session?.callId || sim.vapiSessionId;
 
+            // VALIDATION: Check if student participated (minimum 3 responses)
+            const minimumRequiredLines = 3;
+            const hasStudentSpoken = clientTranscript && clientTranscript.includes('Étudiant');
+            const studentLines = hasStudentSpoken 
+                ? (clientTranscript.match(/Étudiant:/g) || []).length 
+                : 0;
+            
+            const isValidParticipation = studentLines >= minimumRequiredLines;
+
+            console.log('Voice simulation validation:', {
+                simulationId,
+                hasStudentSpoken,
+                studentLines,
+                minimumRequiredLines,
+                isValidParticipation
+            });
+
+            if (!isValidParticipation) {
+                console.log('Voice simulation cancelled: insufficient student participation');
+                
+                // Mark as CANCELLED with 0 score
+                await prisma.voiceSimulation.update({
+                    where: { id: simulationId },
+                    data: {
+                        status: 'CANCELLED',
+                        overallScore: 0,
+                        aiEvaluationStatus: 'FAILED',
+                        feedback: 'Simulation annulée: participation insuffisante de l\'étudiant (moins de 3 réponses)'
+                    }
+                });
+
+                VoiceSessionManager.deleteSession(simulationId);
+
+                // NO quota increment, NO XP awarded
+                return { 
+                    results: { overallScore: 0, cancelled: true, reason: 'insufficient_participation' },
+                    message: 'Voice simulation cancelled due to insufficient student participation'
+                };
+            }
+
             if (!callId) {
                 const results = await this.generateFallbackResults(simulationId, session);
                 await VoiceSimulationEmail.sendResultsEmail(results);
                 VoiceSessionManager.deleteSession(simulationId);
+
+                try {
+                    const { XPService } = require('../../XpService');
+                    const AchievementTriggerService = require('../../AchievementTriggerService').AchievementTriggerService;
+                    const simRecord = await prisma.voiceSimulation.findUnique({ where: { id: simulationId }, select: { userId: true, overallScore: true } });
+                    if (simRecord?.userId) {
+                        const score = simRecord.overallScore ?? (results?.resultsData?.overallScore ?? 0);
+                        await XPService.awardSimulationXP(simRecord.userId, simulationId, score);
+                        await AchievementTriggerService.checkSimulationAchievements(simRecord.userId, 'VOICE', score);
+                    }
+                } catch (xpError: any) {
+                    console.error('Failed to award XP for voice simulation (no-callId path)', { simulationId, error: xpError.message });
+                }
+
                 return { results, message: 'Completed with fallback (no callId)' };
             }
 
@@ -157,6 +244,20 @@ export class VoiceSimulationFlow {
 
             VoiceSessionManager.deleteSession(simulationId);
             await VoiceSimulationEmail.sendResultsEmail(results);
+
+            try {
+                const { XPService } = require('../../XpService');
+                const AchievementTriggerService = require('../../AchievementTriggerService').AchievementTriggerService;
+                const simRecord = await prisma.voiceSimulation.findUnique({ where: { id: simulationId }, select: { userId: true, overallScore: true } });
+                if (simRecord?.userId) {
+                    const score = simRecord.overallScore ?? (results?.resultsData?.overallScore ?? 0);
+                    await XPService.awardSimulationXP(simRecord.userId, simulationId, score);
+                    await AchievementTriggerService.checkSimulationAchievements(simRecord.userId, 'VOICE', score);
+                }
+            } catch (xpError: any) {
+                console.error('Failed to award XP for voice simulation (fallback)', { simulationId, error: xpError.message });
+            }
+
             return { results, message: 'Voice simulation completed' };
         } catch (error) {
             console.error('[VoiceSimulation] Global End Error:', error);
@@ -174,7 +275,11 @@ export class VoiceSimulationFlow {
         }
 
         if (!session) {
-            await prisma.voiceSimulation.update({ where: { id: simulationId }, data: { status: 'COMPLETED', aiEvaluationStatus: 'FAILED' } });
+            const sim = await prisma.voiceSimulation.update({ where: { id: simulationId }, data: { status: 'COMPLETED', aiEvaluationStatus: 'FAILED' } });
+            // Increment quota when simulation is completed
+            if (sim.userId) {
+                await UsageTracker.incrementQuota(sim.userId, 'VOICE');
+            }
             return { resultsData: { overallScore: 0, questionCount: 0, fallback: true } };
         }
 
@@ -188,14 +293,67 @@ export class VoiceSimulationFlow {
         };
         const overall = Math.round((scores.fluency + scores.grammar + scores.vocabulary + scores.pronunciation + scores.coherence) / 5);
 
-        return await prisma.voiceSimulation.update({
+        // Generate category-level strengths and weaknesses
+        const strengths = ['Expression claire', 'Bonne prononciation'];
+        const weaknesses = ['Améliorer la grammaire', 'Enrichir le vocabulaire'];
+        
+        const strengthsByCategory = {
+            fluency: strengths.slice(0, 2),
+            grammar: strengths.slice(0, 2),
+            vocabulary: strengths.slice(0, 2),
+            pronunciation: strengths.slice(0, 2),
+            coherence: strengths.slice(0, 2)
+        };
+
+        const weaknessesByCategory = {
+            fluency: weaknesses.slice(0, 2),
+            grammar: weaknesses.slice(0, 2),
+            vocabulary: weaknesses.slice(0, 2),
+            pronunciation: weaknesses.slice(0, 2),
+            coherence: weaknesses.slice(0, 2)
+        };
+
+        const detailedAnalysis = {
+            overallScore: overall,
+            strengths,
+            weaknesses,
+            strengthsByCategory,
+            weaknessesByCategory,
+            comprehensiveFeedback: 'Analyse partielle basée sur les réponses enregistrées.'
+        };
+
+        const sim = await prisma.voiceSimulation.update({
             where: { id: simulationId },
             data: {
                 status: 'COMPLETED', aiEvaluationStatus: 'FAILED', aiEvaluationCompletedAt: new Date(),
-                resultsData: { fallback: true, questionCount: session.questionCount, scores, askedQuestions: Array.from(session.askedQuestions.values()), responses: Array.from(session.questionResponses.values()) },
-                overallScore: overall, fluencyScore: scores.fluency, grammarScore: scores.grammar, vocabularyScore: scores.vocabulary, pronunciationScore: scores.pronunciation, coherenceScore: scores.coherence,
+                resultsData: { 
+                    fallback: true, 
+                    questionCount: session.questionCount, 
+                    scores, 
+                    askedQuestions: Array.from(session.askedQuestions.values()), 
+                    responses: Array.from(session.questionResponses.values()),
+                    detailedAnalysis,
+                    strengthsByCategory,
+                    weaknessesByCategory,
+                    fluencyScore: scores.fluency,
+                    grammarScore: scores.grammar,
+                    vocabularyScore: scores.vocabulary,
+                    pronunciationScore: scores.pronunciation,
+                    coherenceScore: scores.coherence
+                },
+                overallScore: overall, 
+                fluencyScore: scores.fluency, 
+                grammarScore: scores.grammar, 
+                vocabularyScore: scores.vocabulary, 
+                pronunciationScore: scores.pronunciation, 
+                coherenceScore: scores.coherence,
                 feedback: 'Analyse partielle basée sur les réponses enregistrées.'
             }
         });
+        // Increment quota when simulation is completed
+        if (sim.userId) {
+            await UsageTracker.incrementQuota(sim.userId, 'VOICE');
+        }
+        return sim;
     }
 }

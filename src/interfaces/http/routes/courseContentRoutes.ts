@@ -437,6 +437,47 @@ router.post('/lessons/:lessonId/complete', authenticate, LessonController.markLe
 
 /**
  * @swagger
+ * /api/lessons/{lessonId}/progress:
+ *   put:
+ *     summary: Update lesson progress
+ *     tags: [Lessons]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: lessonId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               progress:
+ *                 type: number
+ *                 minimum: 0
+ *                 maximum: 100
+ *               timeSpent:
+ *                 type: number
+ *               status:
+ *                 type: string
+ *                 enum: [IN_PROGRESS, COMPLETED]
+ *     responses:
+ *       200:
+ *         description: Lesson progress updated successfully
+ *       401:
+ *         description: Authentication required
+ *       404:
+ *         description: Lesson not found or user not enrolled
+ */
+router.put('/lessons/:lessonId/progress', authenticate, CourseContentController.updateLessonProgress);
+
+/**
+ * @swagger
  * /api/courses/enrolled:
  *   get:
  *     summary: Get user's enrolled courses

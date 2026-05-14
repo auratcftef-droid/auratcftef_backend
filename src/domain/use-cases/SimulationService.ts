@@ -514,6 +514,15 @@ export class SimulationService {
 
       await cacheService.delete(`dashboard:user:${userId}`);
 
+      try {
+        const { XPService } = require('./XpService');
+        const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService;
+        await XPService.awardSimulationXP(userId, sessionId, percentage);
+        await AchievementTriggerService.checkSimulationAchievements(userId, 'GENERAL', percentage);
+      } catch (xpError: any) {
+        logger.error('Failed to award XP for simulation', { userId, sessionId, error: xpError.message });
+      }
+
       logger.info('Simulation completed', {
         sessionId,
         userId,

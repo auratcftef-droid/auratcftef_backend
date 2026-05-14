@@ -84,7 +84,7 @@ export const requireQuota = (category: QuotaCategory) => {
                     success: false,
                     error: {
                         code: 'QUOTA_EXCEEDED',
-                        message: `Vous avez atteint votre limite mensuelle de ${limit} ${category.toLowerCase().replace('_', ' ')}s pour le statut ${dbUser?.subscriptionTier}. Veuillez passer au plan supérieur.`,
+                        message: `VOS QUOTAS DE SIMULATION SONT ÉPUISÉS pour le statut ${dbUser?.subscriptionTier}. Veuillez passer au plan supérieur.`,
                         category,
                         limit
                     }

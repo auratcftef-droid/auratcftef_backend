@@ -13,9 +13,6 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({ children, previewText 
 
     return (
         <Html lang="fr">
-            <Head>
-                <title>AURA Learning Platform</title>
-            </Head>
             {previewText && <Preview>{previewText}</Preview>}
             <Tailwind
                 config={{
@@ -32,8 +29,13 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({ children, previewText 
                     },
                 }}
             >
+                {/* IMPORTANT: <Head> must be inside <Tailwind> for non-inline styles (responsive/hover) */}
+                <Head>
+                    <title>AURA Learning Platform</title>
+                </Head>
                 <Body className="bg-bgLight font-sans m-0 p-0">
-                    <Container className="max-w-[700px] mx-auto p-4 sm:p-6 lg:p-8">
+                    {/* Keep email styles inline-friendly: avoid responsive/hover variants that can break rendering */}
+                    <Container className="max-w-[700px] mx-auto p-6">
                         <div className="bg-white rounded-xl shadow-sm overflow-hidden border border-borderLight/50">
                             {/* Header */}
                             <Section className="px-8 py-6 border-b border-borderLight">
@@ -71,11 +73,11 @@ export const EmailLayout: React.FC<EmailLayoutProps> = ({ children, previewText 
                                         <tr>
                                             <td>
                                                 <Text className="m-0 text-xs text-textLight">
-                                                    <Link href="#" className="text-textLight hover:text-primary underline decoration-transparent transition-colors">
+                                                    <Link href="#" className="text-textLight underline decoration-transparent">
                                                         Centre d'aide
                                                     </Link>
                                                     {' • '}
-                                                    <Link href="#" className="text-textLight hover:text-primary underline decoration-transparent transition-colors">
+                                                    <Link href="#" className="text-textLight underline decoration-transparent">
                                                         Contacter le support
                                                     </Link>
                                                 </Text>

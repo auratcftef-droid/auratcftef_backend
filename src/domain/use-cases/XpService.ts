@@ -31,6 +31,9 @@ export const XP_REWARDS = {
 
     // Simulations
     SIMULATION_COMPLETION: (score: number) => Math.floor(score / 5) * 5, // 5 XP per 5% score
+
+    // Live sessions
+    LIVE_SESSION_ATTENDANCE: 30,
 };
 
 /**
@@ -110,7 +113,7 @@ export class XPService {
             await require('./CacheService').cacheService.delete(CacheService.getDashboardKey(userId));
             await require('./CacheService').cacheService.delete(CacheService.getXPKey(userId));
 
-            // Emit real-time event to user
+            // Emit real-time event to user via Socket.IO
             try {
                 const socketService = require('./socketService');
                 const user = await prisma.user.findUnique({
@@ -132,6 +135,32 @@ export class XPService {
                 logger.warn('Failed to emit XP event via socket', {
                     userId,
                     error: socketError.message
+                });
+            }
+
+            // Emit Pusher event for frontend real-time updates (Snapshot, SmartDashboard)
+            try {
+                const { pusher } = require('./PusherService');
+                if (pusher) {
+                    const user = await prisma.user.findUnique({
+                        where: { id: userId },
+                        select: { totalXP: true, weeklyXP: true, monthlyXP: true }
+                    });
+                    if (user) {
+                        await pusher.trigger(`private-${userId}`, 'xp-updated', {
+                            totalXP: user.totalXP,
+                            weeklyXP: user.weeklyXP,
+                            monthlyXP: user.monthlyXP,
+                            amount,
+                            source,
+                            timestamp: new Date().toISOString()
+                        });
+                    }
+                }
+            } catch (pusherError: any) {
+                logger.warn('Failed to emit XP event via Pusher', {
+                    userId,
+                    error: pusherError.message
                 });
             }
 
@@ -378,6 +407,22 @@ export class XPService {
             `streak-${streakDays}`,
             `Reached ${streakDays}-day study streak`,
             { streakDays }
+        );
+    }
+
+    /**
+     * Award XP for live session attendance
+     * @param userId - User ID
+     * @param sessionId - Live session ID
+     */
+    static async awardLiveSessionAttendanceXP(userId: string, sessionId: string) {
+        return this.awardXP(
+            userId,
+            XP_REWARDS.LIVE_SESSION_ATTENDANCE,
+            'LIVE_SESSION',
+            sessionId,
+            'Attended a live session',
+            { sessionId }
         );
     }
 

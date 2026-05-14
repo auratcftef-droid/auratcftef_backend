@@ -6,6 +6,7 @@ import { requestLogger, errorLogger } from '@interfaces/http/middleware/requestL
 import { temporaryOrRegularAuth } from '@interfaces/http/middleware/temporaryAuth';
 import I18nService, { Language } from '@domain/use-cases/I18nService';
 import { checkSimulationLimit, normalizeSubscriptionTier } from '@domain/use-cases/SimulationLimitService';
+import ImmigrationSimulationService from '@domain/use-cases/ImmigrationSimulationService';
 
 const router = express.Router();
 const prisma = new PrismaClient();
@@ -79,9 +80,6 @@ const filterValidImmigrationSimulations = (simulations: any[] = []) => {
     }));
 };
 
-import { requireQuota } from '../middleware/requirePlan';
-import ImmigrationSimulationService from '@domain/use-cases/ImmigrationSimulationService';
-
 // STUDENT ROUTES
 
 /**
@@ -95,7 +93,7 @@ router.get('/history', authenticate, async (req, res) => {
     const userId = (req as any).user?.userId || req.user?.id;
 
     if (!userId) {
-      console.error('❌ No userId found in token (immigration history):', {
+      console.error(' No userId found in token (immigration history):', {
         user: req.user,
         hasId: !!req.user?.id,
         hasUserId: !!(req as any).user?.userId
@@ -112,7 +110,7 @@ router.get('/history', authenticate, async (req, res) => {
     const cached = cacheService.get<any>(cacheKey);
 
     if (cached) {
-      console.log('✅ Returning cached immigration simulation history for user:', userId);
+      console.log(' Returning cached immigration simulation history for user:', userId);
       return res.json({
         success: true,
         data: cached,
@@ -120,11 +118,11 @@ router.get('/history', authenticate, async (req, res) => {
       });
     }
 
-    console.log('📋 Fetching immigration simulation history for user:', userId);
+    console.log('Fetching immigration simulation history for user:', userId);
     // Get user's immigration simulations using the service
     const result = await ImmigrationSimulationService.getUserSimulations(userId);
 
-    console.log('📋 Immigration simulations result:', {
+    console.log("Immigration simulations result:", {
       simulationsCount: Array.isArray(result) ? result.length : 0,
       result: result
     });
@@ -137,7 +135,7 @@ router.get('/history', authenticate, async (req, res) => {
       data: result
     });
   } catch (error: any) {
-    console.error('❌ Error getting immigration simulation history:', error);
+    console.error(' Error getting immigration simulation history:', error);
     res.status(500).json({
       success: false,
       message: error.message || 'Failed to fetch immigration simulation history'
@@ -246,7 +244,7 @@ router.get('/dashboard/overview', authenticate, async (req, res) => {
       data: overview
     });
   } catch (error: any) {
-    console.error('❌ Error building immigration dashboard:', error);
+    console.error(' Error building immigration dashboard:', error);
     res.status(500).json({
       success: false,
       message: error.message || 'Failed to load immigration dashboard'
@@ -309,7 +307,6 @@ router.post('/create',
   requestLogger,
   authenticate,
   validate(immigrationSimulationSchemas.create),
-  requireQuota('IMMIGRATION'), // Applied requireQuota here
   async (req, res) => {
     try {
       const userId = req.user.id;
@@ -467,7 +464,7 @@ router.post('/update-call-id/:id', temporaryOrRegularAuth('immigration'), async 
 
     // Validate callId format - reject fake IDs
     if (callId.startsWith('web-call-')) {
-      console.warn('⚠️ POST /immigration-simulation/update-call-id - Rejected fake callId:', callId);
+      console.warn(' POST /immigration-simulation/update-call-id - Rejected fake callId:', callId);
       return res.status(400).json({
         success: false,
         message: 'Invalid callId format: placeholder IDs are not accepted'
@@ -480,7 +477,7 @@ router.post('/update-call-id/:id', temporaryOrRegularAuth('immigration'), async 
     const isLegacyFormat = callId.startsWith('call_');
 
     if (!isUUID && !isLegacyFormat) {
-      console.warn('⚠️ POST /immigration-simulation/update-call-id - Invalid callId format:', callId.substring(0, 20));
+      console.warn(' POST /immigration-simulation/update-call-id - Invalid callId format:', callId.substring(0, 20));
       return res.status(400).json({
         success: false,
         message: `Invalid callId format: expected "call_..." but got "${callId.substring(0, 20)}..."`
@@ -519,7 +516,7 @@ router.post('/end/:id', temporaryOrRegularAuth('immigration'), async (req, res) 
   try {
     const { id } = req.params;
     const userId = (req as any).user?.userId || (req as any).user?.id || (req as any).temporaryAuth?.userId;
-    const { callId } = req.body || {};
+    const { callId, transcript } = req.body || {};
     const language = I18nService.getLanguageFromRequest(req);
 
     if (!userId) {
@@ -546,7 +543,7 @@ router.post('/end/:id', temporaryOrRegularAuth('immigration'), async (req, res) 
     }
 
     // Complete the simulation using the service
-    const result = await ImmigrationSimulationService.completeSession(id, userId, callId);
+    const result = await ImmigrationSimulationService.completeSession(id, userId, callId, transcript);
 
     res.json({
       success: true,
@@ -617,7 +614,7 @@ router.delete('/cancel/:id', authenticate, async (req, res) => {
     const language = I18nService.getLanguageFromRequest(req);
 
     if (!userId) {
-      console.error('❌ No userId found in token (immigration cancel):', {
+      console.error(' No userId found in token (immigration cancel):', {
         user: req.user,
         hasId: !!req.user?.id,
         hasUserId: !!req.user?.userId
@@ -628,7 +625,7 @@ router.delete('/cancel/:id', authenticate, async (req, res) => {
       });
     }
 
-    console.log('🗑️ Cancel immigration simulation endpoint called:', {
+    console.log(' Cancel immigration simulation endpoint called:', {
       simulationId: id,
       userId
     });
@@ -667,7 +664,7 @@ router.put('/reschedule/:id', authenticate, async (req, res) => {
     const language = I18nService.getLanguageFromRequest(req);
 
     if (!userId) {
-      console.error('❌ No userId found in token (immigration reschedule):', {
+      console.error(' No userId found in token (immigration reschedule):', {
         user: req.user,
         hasId: !!req.user?.id,
         hasUserId: !!req.user?.userId
@@ -687,7 +684,7 @@ router.put('/reschedule/:id', authenticate, async (req, res) => {
       });
     }
 
-    console.log('📅 Reschedule immigration simulation endpoint called:', {
+    console.log(' Reschedule immigration simulation endpoint called:', {
       simulationId: id,
       userId,
       newDate,
@@ -755,7 +752,7 @@ router.get('/question-bank/sujets', authenticate, async (req, res) => {
       }
     });
 
-    console.log(`📚 Found ${questionBanks.length} question banks for immigration simulation`);
+    console.log(` Found ${questionBanks.length} question banks for immigration simulation`);
 
     // Extract sujets from extractedQuestions field
     const allSujets = new Set<string>();
@@ -783,7 +780,7 @@ router.get('/question-bank/sujets', authenticate, async (req, res) => {
 
     const sujets = Array.from(allSujets);
 
-    console.log(`📝 Found ${sujets.length} sujets from question banks`);
+    console.log(` Found ${sujets.length} sujets from question banks`);
 
     // If no sujets found, return default ones
     if (sujets.length === 0) {
@@ -832,7 +829,7 @@ router.get('/:id', authenticate, async (req, res) => {
     const userId = req.user?.userId || req.user?.id;
 
     if (!userId) {
-      console.error('❌ No userId found in token (immigration get):', {
+      console.error(' No userId found in token (immigration get):', {
         user: req.user,
         hasId: !!req.user?.id,
         hasUserId: !!req.user?.userId
@@ -864,10 +861,21 @@ router.get('/:id', authenticate, async (req, res) => {
  * @desc Book a new immigration simulation (AUTO or MANUAL)
  * @access Private (Student)
  */
-router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res) => { // Applied requireQuota here
+router.post('/book', authenticate, async (req, res) => {
   try {
-    const userId = (req as any).user?.userId || req.user.id;
-    const { bookingType, preferredDates, country, immigrationType, level, personalInfo, voicePreference, questionsData } = req.body;
+    const userId = req.user?.userId || req.user.id;
+    const { 
+      bookingType, 
+      preferredDates, 
+      country, 
+      immigrationType, 
+      immigrationSubType,
+      agentDifficulty,
+      level, 
+      personalInfo, 
+      voicePreference, 
+      questionsData 
+    } = req.body;
     const language = I18nService.getLanguageFromRequest(req);
 
     console.log('📋 Immigration booking request:', {
@@ -876,24 +884,45 @@ router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res)
       preferredDates,
       country,
       immigrationType,
+      immigrationSubType,
+      agentDifficulty,
       level,
       voicePreference,
       hasQuestionsData: !!questionsData
     });
 
-    // Map country codes (CANADA -> canada)
-    const normalizedCountry = country?.toLowerCase() || 'canada';
+    // Map country codes (CANADA -> canada, belgique -> belgium)
+    const rawCountry = country?.toLowerCase() || 'canada';
+    const countryAliasMap: { [key: string]: string } = {
+      'belgique': 'belgium',
+      'be': 'belgium',
+      'fr': 'france',
+      'ca': 'canada',
+    };
+    const normalizedCountry = countryAliasMap[rawCountry] || rawCountry;
 
-    // Map frontend topics to backend immigration types based on country
-    // Frontend sends: 'immigration', 'school', 'work', 'relocation'
-    // Backend expects different types per country
+    // Map frontend topics/dossier types to backend immigration types based on country
+    // Frontend sends either: 'immigration', 'school', 'work', 'relocation'
+    // OR dossier types: 'campus_france', 'vls_ts', 'peq', 'ptq', 'pli', 'vls_stu'
     let mappedImmigrationType = immigrationType;
 
-    if (normalizedCountry === 'canada') {
+    // Common dossier-type mapping (independent of country)
+    const dossierTypeMap: { [key: string]: string } = {
+      'campus_france': 'student',
+      'vls_ts': 'student',
+      'vls_stu': 'student',
+      'peq': 'student',
+      'ptq': 'skilled_worker',
+      'pli': 'family_reunification',
+    };
+
+    if (dossierTypeMap[immigrationType]) {
+      mappedImmigrationType = dossierTypeMap[immigrationType];
+    } else if (normalizedCountry === 'canada') {
       const canadaMap: { [key: string]: string } = {
         'immigration': 'skilled_worker',
         'school': 'student',
-        'work': 'skilled_worker', // Work in Canada = skilled worker
+        'work': 'skilled_worker',
         'relocation': 'family_reunification',
         'family': 'family_reunification'
       };
@@ -912,7 +941,7 @@ router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res)
         'immigration': 'work',
         'school': 'student',
         'work': 'work',
-        'relocation': 'student', // Belgium doesn't have family, use student as fallback
+        'relocation': 'student',
         'family': 'student'
       };
       mappedImmigrationType = belgiumMap[immigrationType] || immigrationType || 'work';
@@ -928,10 +957,23 @@ router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res)
       mappedImmigrationType = defaultMap[immigrationType] || immigrationType || 'skilled_worker';
     }
 
-    // If already a valid backend type, keep it
-    const validTypes = ['skilled_worker', 'student', 'family_reunification', 'work_permit', 'work', 'family'];
-    if (validTypes.includes(immigrationType)) {
+    // Per-country valid backend types (matches ImmigrationScenarioService scenarios)
+    const validTypesByCountry: { [key: string]: string[] } = {
+      'canada': ['skilled_worker', 'student', 'family_reunification'],
+      'france': ['work_permit', 'student', 'family'],
+      'belgium': ['work', 'student'],
+    };
+    const validForCountry = validTypesByCountry[normalizedCountry] || ['skilled_worker', 'student'];
+
+    // If frontend already sent a valid backend type for this country, prefer it
+    if (validForCountry.includes(immigrationType)) {
       mappedImmigrationType = immigrationType;
+    }
+
+    // Final safety: if mapped type isn't valid for the country, fallback to 'student'
+    if (!validForCountry.includes(mappedImmigrationType)) {
+      console.warn(`Mapped type "${mappedImmigrationType}" not valid for country "${normalizedCountry}", falling back to 'student'`);
+      mappedImmigrationType = validForCountry.includes('student') ? 'student' : validForCountry[0];
     }
 
     console.log('🔄 Mapped values:', {
@@ -949,52 +991,42 @@ router.post('/book', authenticate, requireQuota('IMMIGRATION'), async (req, res)
       personalInfo: personalInfo || {},
       voicePreference: voicePreference || 'france_female_1',
       bookingType: bookingType || 'AUTO',
+      agentDifficulty: agentDifficulty || 'standard',
       scheduledDate: preferredDates && preferredDates.length > 0 ? new Date(preferredDates[0]) : null,
       questionsData: questionsData || {}
     };
 
     console.log('📋 Session data prepared:', sessionData);
 
-    const simulation = await ImmigrationSimulationService.createImmigrationSession(userId, sessionData);
+    const result = await ImmigrationSimulationService.createImmigrationSession(userId, sessionData);
 
-    console.log('✅ Simulation created successfully:', simulation?.id);
+    console.log(' Simulation created successfully:', result?.id);
 
     res.json({
       success: true,
-      data: simulation,
+      data: result,
       message: language === 'fr'
         ? 'Simulation d\'immigration créée avec succès'
         : 'Immigration simulation created successfully'
     });
   } catch (error: any) {
     const language = I18nService.getLanguageFromRequest(req);
-
-    // Log FULL error details
-    console.error('❌ Error booking immigration simulation:', {
-      errorMessage: error?.message,
-      errorName: error?.name,
-      errorCode: error?.code,
-      errorStack: error?.stack,
-      userId: (req as any).user?.userId || req.user?.id,
-      requestBody: JSON.stringify(req.body, null, 2),
-      errorType: error?.constructor?.name,
-      isValidationError: error?.name === 'ValidationError',
-      fullError: JSON.stringify(error, Object.getOwnPropertyNames(error), 2)
+    console.error(' Immigration booking error:', {
+      message: error.message,
+      stack: error.stack,
+      name: error.name,
+      userId: req.user?.userId || req.user?.id,
+      body: req.body
     });
 
-    // Return detailed error message
-    const errorMessage = error?.message || (language === 'fr'
-      ? 'Erreur lors de la réservation'
-      : 'Error booking simulation');
+    const errorMessage = error.message && (error.message.includes('immigration.') || error.message.includes('error.'))
+      ? error.message
+      : (language === 'fr' ? 'Erreur lors de la réservation' : 'Error booking simulation');
 
     res.status(400).json({
       success: false,
-      error: {
-        message: errorMessage,
-        code: error?.code || error?.name || 'BOOKING_ERROR',
-        details: error?.details || null
-      },
-      message: errorMessage
+      message: errorMessage,
+      error: error.message || 'Unknown error'
     });
   }
 });
@@ -1123,7 +1155,7 @@ router.post('/test-email', async (req, res) => {
     const { email, type } = req.body;
     const testEmail = email || 'periclesngon01@gmail.com';
 
-    console.log(`🧪 Testing immigration email to: ${testEmail} (type: ${type})`);
+    console.log(` Testing immigration email to: ${testEmail} (type: ${type})`);
 
     const { EmailService } = require('@domain/use-cases/emailService');
 
@@ -1170,12 +1202,55 @@ router.post('/test-email', async (req, res) => {
       });
     }
   } catch (error: any) {
-    console.error('❌ Test email error:', error);
+    console.error(' Test email error:', error);
     res.status(500).json({
       success: false,
       message: error.message || 'Failed to send test email',
       error: error.message
     });
+  }
+});
+
+// Anti-cheat event recording (tab switch, mic mute, etc.)
+// Best-effort logging - never fails the call if logging fails
+router.post('/cheat-event/:simulationId', temporaryOrRegularAuth('immigration'), async (req, res) => {
+  try {
+    const { simulationId } = req.params;
+    const { type, count, timestamp } = req.body || {};
+    const userId = (req as any).user?.userId || (req as any).user?.id || (req as any).temporaryAuth?.userId;
+
+    if (!simulationId || !type) {
+      return res.status(400).json({ success: false, message: 'Missing simulationId or type' });
+    }
+
+    // Verify simulation exists and belongs to user
+    const sim = await prisma.immigrationSimulation.findFirst({
+      where: { id: simulationId, userId: userId || undefined }
+    });
+
+    if (!sim) return res.status(404).json({ success: false, message: 'Simulation not found' });
+
+    // Parse existing finalReport or start fresh
+    let existing: any = {};
+    try {
+      if (sim.finalReport) {
+        existing = JSON.parse(sim.finalReport);
+      }
+    } catch { /* ignore parse errors */ }
+    const cheatEvents = Array.isArray(existing.cheatEvents) ? existing.cheatEvents : [];
+    cheatEvents.push({ type, count: count || 1, timestamp: timestamp || new Date().toISOString() });
+    existing.cheatEvents = cheatEvents;
+
+    await prisma.immigrationSimulation.update({
+      where: { id: simulationId },
+      data: { finalReport: JSON.stringify(existing) }
+    });
+
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error('Immigration cheat-event logging failed:', error?.message);
+    // Never block the simulation - just acknowledge
+    return res.json({ success: false, message: 'logged-best-effort' });
   }
 });
 

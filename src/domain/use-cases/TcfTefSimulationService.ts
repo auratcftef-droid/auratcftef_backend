@@ -5,6 +5,7 @@ import geminiApiManager from '@shared/utils/geminiApiManager';
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');
 const { cacheService } = require('@domain/use-cases/CacheService');
+const { UsageTracker } = require('./subscriptions/UsageTracker');
 
 class TCFTEFSimulationService {
   /**
@@ -304,6 +305,9 @@ class TCFTEFSimulationService {
         }
       });
 
+      // Increment quota when simulation is completed
+      await UsageTracker.incrementQuota(userId, 'TCF_TEF');
+
       // Send completion email (if user exists)
       try {
         const user = await prisma.user.findUnique({
@@ -331,6 +335,15 @@ class TCFTEFSimulationService {
 
       if (cacheService) {
         await cacheService.delete(`dashboard:user:${userId}`);
+      }
+
+      try {
+        const { XPService } = require('../XpService');
+        const AchievementTriggerService = require('../AchievementTriggerService').AchievementTriggerService;
+        await XPService.awardSimulationXP(userId, simulationId, results.percentage);
+        await AchievementTriggerService.checkSimulationAchievements(userId, 'TCF_TEF', results.percentage);
+      } catch (xpError: any) {
+        logger.error('Failed to award XP for TCF/TEF simulation', { userId, simulationId, error: xpError.message });
       }
 
       logger.info('TCF/TEF simulation completed', {

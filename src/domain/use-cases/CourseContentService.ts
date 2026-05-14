@@ -3,6 +3,7 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { logger } from '@shared/utils/logger';
 import { NotFoundError, ValidationError, ForbiddenError } from '@shared/utils/errors';
 import { CourseWithDetails } from '@shared/types';
+import { AIService } from '@domain/use-cases/AiService';
 
 export interface CreateCourseData {
   title: string;
@@ -48,6 +49,40 @@ export interface UpdateLessonData {
 // Import CourseWithDetails from types instead of defining it here
 
 export class CourseContentService {
+  /**
+   * Pre-generate transcriptions for all lessons in a course
+   * Runs asynchronously in background
+   */
+  private static async preGenerateTranscriptions(courseId: string): Promise<void> {
+    try {
+      const lessons = await prisma.courseLesson.findMany({
+        where: { courseId, videoUrl: { not: null } },
+        select: { id: true, videoUrl: true, title: true }
+      });
+
+      if (lessons.length === 0) return;
+
+      console.log(`🎤 Pre-generating transcriptions for ${lessons.length} lessons in course ${courseId}`);
+
+      // Generate transcriptions in parallel (with rate limiting)
+      for (const lesson of lessons) {
+        try {
+          console.log(`🎤 Generating transcription for lesson: ${lesson.title}`);
+          await AIService.generateTranscription(lesson.videoUrl, lesson.title, '', lesson.id);
+          console.log(`Transcription generated for lesson: ${lesson.title}`);
+        } catch (error) {
+          console.error(` Failed to generate transcription for lesson ${lesson.id}:`, error);
+          // Continue with next lesson even if one fails
+        }
+      }
+
+      console.log(` Transcription pre-generation completed for course ${courseId}`);
+    } catch (error) {
+      console.error(' Error in pre-generating transcriptions:', error);
+      // Don't throw - this is a background task
+    }
+  }
+
   /**
    * Create a new course
    */
@@ -125,6 +160,11 @@ export class CourseContentService {
         courseId: course.id,
         title: course.title,
         createdById
+      });
+
+      // Pre-generate transcriptions for lessons asynchronously
+      CourseContentService.preGenerateTranscriptions(course.id).catch(err => {
+        logger.error('Failed to pre-generate transcriptions', { courseId: course.id, error: err });
       });
 
       return {
@@ -261,6 +301,13 @@ export class CourseContentService {
         title: updatedCourse.title,
         userId
       });
+
+      // Pre-generate transcriptions when course is published
+      if (data.isPublished === true) {
+        CourseContentService.preGenerateTranscriptions(courseId).catch(err => {
+          logger.error('Failed to pre-generate transcriptions on publish', { courseId, error: err });
+        });
+      }
 
       return {
         id: updatedCourse.id,
@@ -757,9 +804,11 @@ export class CourseContentService {
       ]);
 
       const courses = enrollments.map(enrollment => {
-        const completedLessons = 0; // Will be calculated separately
         const totalLessons = enrollment.course._count.lessons_data;
-        const percentage = enrollment.progress; // Use enrollment progress
+        const enrollmentProgress = enrollment.progress || 0;
+
+        // Calculate actual completed lessons from lessonProgress table
+        const completedLessonsCount = totalLessons > 0 ? Math.round((enrollmentProgress / 100) * totalLessons) : 0;
 
         return {
           id: enrollment.course.id,
@@ -788,9 +837,9 @@ export class CourseContentService {
           },
           isEnrolled: true,
           progress: {
-            completedLessons,
+            completedLessons: completedLessonsCount,
             totalLessons,
-            percentage
+            percentage: enrollmentProgress
           },
           enrollment: {
             id: enrollment.id,

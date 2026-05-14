@@ -114,7 +114,7 @@ export class HomeController {
     }
   })
 
-  // Stop study session
+  // Stop (pause) study session
   static stopStudySession = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     try {
       const userId = req.user?.id
@@ -126,18 +126,74 @@ export class HomeController {
         return
       }
 
-      const result = await HomeService.stopStudySession(userId)
-      
+      const result = await HomeService.pauseStudySession(userId)
+
       res.status(200).json({
         success: true,
         data: result,
-        message: 'Study session stopped successfully'
+        message: 'Study session paused successfully'
       })
     } catch (error: any) {
-      logger.error('Error stopping study session:', error)
+      logger.error('Error pausing study session:', error)
       res.status(500).json({
         success: false,
-        error: { message: 'Failed to stop study session', code: 'INTERNAL_ERROR' }
+        error: { message: 'Failed to pause study session', code: 'INTERNAL_ERROR' }
+      })
+    }
+  })
+
+  // Resume study session
+  static resumeStudySession = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = req.user?.id
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          error: { message: 'User not authenticated', code: 'AUTHENTICATION_ERROR' }
+        })
+        return
+      }
+
+      const result = await HomeService.resumeStudySession(userId)
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        message: 'Study session resumed successfully'
+      })
+    } catch (error: any) {
+      logger.error('Error resuming study session:', error)
+      res.status(500).json({
+        success: false,
+        error: { message: 'Failed to resume study session', code: 'INTERNAL_ERROR' }
+      })
+    }
+  })
+
+  // Complete study session
+  static completeStudySession = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = req.user?.id
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          error: { message: 'User not authenticated', code: 'AUTHENTICATION_ERROR' }
+        })
+        return
+      }
+
+      const result = await HomeService.completeStudySession(userId)
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        message: 'Study session completed successfully'
+      })
+    } catch (error: any) {
+      logger.error('Error completing study session:', error)
+      res.status(500).json({
+        success: false,
+        error: { message: 'Failed to complete study session', code: 'INTERNAL_ERROR' }
       })
     }
   })
@@ -166,6 +222,33 @@ export class HomeController {
       res.status(500).json({
         success: false,
         error: { message: 'Failed to reset study session', code: 'INTERNAL_ERROR' }
+      })
+    }
+  })
+
+  // Get study session history
+  static getStudySessionHistory = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    try {
+      const userId = req.user?.id
+      if (!userId) {
+        res.status(401).json({
+          success: false,
+          error: { message: 'User not authenticated', code: 'AUTHENTICATION_ERROR' }
+        })
+        return
+      }
+
+      const history = await HomeService.getStudySessionHistory(userId)
+
+      res.status(200).json({
+        success: true,
+        data: history
+      })
+    } catch (error: any) {
+      logger.error('Error fetching study session history:', error)
+      res.status(500).json({
+        success: false,
+        error: { message: 'Failed to fetch study session history', code: 'INTERNAL_ERROR' }
       })
     }
   })

@@ -16,11 +16,20 @@ router.get('/study-session', authenticate, HomeController.getStudySession)
 // Start study session
 router.post('/study-session/start', authenticate, HomeController.startStudySession)
 
-// Stop study session
+// Stop (pause) study session
 router.post('/study-session/stop', authenticate, HomeController.stopStudySession)
+
+// Resume study session
+router.post('/study-session/resume', authenticate, HomeController.resumeStudySession)
+
+// Complete (finish) study session
+router.post('/study-session/complete', authenticate, HomeController.completeStudySession)
 
 // Reset study session
 router.post('/study-session/reset', authenticate, HomeController.resetStudySession)
+
+// Get study session history
+router.get('/study-sessions/history', authenticate, HomeController.getStudySessionHistory)
 
 // Get user's days on platform
 router.get('/days-on-platform', authenticate, HomeController.getDaysOnPlatform)

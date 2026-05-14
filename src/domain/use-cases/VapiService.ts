@@ -73,7 +73,7 @@ export class VapiService {
       },
       firstMessage: `Bonjour ! Je suis ${voice.name}, votre examinatrice.`,
       transcriber: VapiVoiceManager.getTranscriberConfig('fr', voice.accent),
-      silenceTimeoutSeconds: 30
+      silenceTimeoutSeconds: 600
     });
 
     const assistant = assistantResponse.data;
@@ -102,7 +102,7 @@ export class VapiService {
         tools: config.tools
       },
       transcriber: VapiVoiceManager.getTranscriberConfig(language, voice.accent),
-      silenceTimeoutSeconds: 45
+      silenceTimeoutSeconds: 600
     });
 
     return assistantResponse.data;
@@ -140,11 +140,17 @@ export class VapiService {
   }
 
   public async processCallResults(callId: string, simulationId: string, preloadedData?: any): Promise<any> {
-    return VapiEvaluationService.evaluateCall(callId, 'voice');
+    return VapiEvaluationService.evaluateCall(callId, 'voice', {
+      preloadedTranscript: preloadedData?.transcript,
+      simulationId
+    });
   }
 
-  public async processImmigrationCallResults(callId: string, simulationId: string): Promise<any> {
-    return VapiEvaluationService.evaluateCall(callId, 'immigration');
+  public async processImmigrationCallResults(callId: string, simulationId: string, preloadedData?: any): Promise<any> {
+    return VapiEvaluationService.evaluateCall(callId, 'immigration', {
+      preloadedTranscript: preloadedData?.transcript,
+      simulationId
+    });
   }
 
   // --- BACKWARD COMPATIBILITY HELPERS ---
@@ -153,33 +159,46 @@ export class VapiService {
   }
 
   public async getProgressiveQuestions(): Promise<any> {
-    const questionBanks = await (prisma.questionBank.findMany as any)({
+    // QuestionBank stores questions inline as JSON in `extractedQuestions`.
+    // There is NO `questions` relation on the model, so we must read the JSON field.
+    const questionBanks = await prisma.questionBank.findMany({
       where: { isActive: true },
-      include: { questions: true },
       take: 10
     });
 
-    const questions: any[] = questionBanks.flatMap((q: any) => q.questions || []);
+    const questions: any[] = questionBanks.flatMap((qb: any) => {
+      const raw = qb.extractedQuestions;
+      if (!raw) return [];
+      // extractedQuestions may be an array, or an object like { questions: [...] }
+      if (Array.isArray(raw)) return raw;
+      if (Array.isArray(raw?.questions)) return raw.questions;
+      return [];
+    });
+
     return {
-      personalInfo: questions.filter(q => (q as any).category === 'PERSONAL'),
+      personalInfo: questions.filter(q => (q as any)?.category === 'PERSONAL'),
       byLevel: {
-        A1: questions.filter(q => (q as any).level === 'A1'),
-        A2: questions.filter(q => (q as any).level === 'A2'),
-        B1: questions.filter(q => (q as any).level === 'B1'),
-        B2: questions.filter(q => (q as any).level === 'B2'),
-        C1: questions.filter(q => (q as any).level === 'C1'),
-        C2: questions.filter(q => (q as any).level === 'C2')
+        A1: questions.filter(q => (q as any)?.level === 'A1'),
+        A2: questions.filter(q => (q as any)?.level === 'A2'),
+        B1: questions.filter(q => (q as any)?.level === 'B1'),
+        B2: questions.filter(q => (q as any)?.level === 'B2'),
+        C1: questions.filter(q => (q as any)?.level === 'C1'),
+        C2: questions.filter(q => (q as any)?.level === 'C2')
       },
       byCategory: {}
     };
   }
 
   public async getRandomQuestions(level: string, count: number): Promise<any[]> {
-    const qb: any = await (prisma.questionBank.findFirst as any)({
-      where: { level: level as any, isActive: true },
-      include: { questions: true }
+    const qb: any = await prisma.questionBank.findFirst({
+      where: { level: level as any, isActive: true }
     });
-    return (qb?.questions || []).slice(0, count);
+    if (!qb) return [];
+    const raw = qb.extractedQuestions;
+    const list: any[] = Array.isArray(raw)
+      ? raw
+      : (Array.isArray(raw?.questions) ? raw.questions : []);
+    return list.slice(0, count);
   }
 }
 

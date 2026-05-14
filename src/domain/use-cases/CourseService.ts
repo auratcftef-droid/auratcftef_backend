@@ -940,13 +940,48 @@ export class CourseService {
       const totalPages = Math.ceil(total / limit);
 
       // Transform to CourseWithDetails
+      // Compute per-course completedLessons using `user_progress` (LESSON) so the Home snapshot is accurate.
+      const courseIds = enrollments.map(e => e.courseId)
+      const lessonsByCourse = await prisma.courseLesson.findMany({
+        where: { courseId: { in: courseIds } },
+        select: { id: true, courseId: true }
+      })
+      const lessonIds = lessonsByCourse.map(l => l.id)
+      const lessonProgressRows = lessonIds.length
+        ? await prisma.userProgress.findMany({
+          where: { userId, contentType: 'LESSON', contentId: { in: lessonIds } },
+          select: { contentId: true, progressPercentage: true, completedAt: true }
+        })
+        : []
+
+      const progressByLessonId = new Map(lessonProgressRows.map(p => [p.contentId, p]))
+      const lessonIdsByCourseId = new Map<string, string[]>()
+      for (const l of lessonsByCourse) {
+        const arr = lessonIdsByCourseId.get(l.courseId) || []
+        arr.push(l.id)
+        lessonIdsByCourseId.set(l.courseId, arr)
+      }
+
       const courses: CourseWithDetails[] = enrollments.map(enrollment => {
-        // Use UserProgress if exists, otherwise fallback to CourseEnrollment.progress
+        // Use COURSE UserProgress if exists, otherwise fallback to CourseEnrollment.progress,
+        // otherwise derive from LESSON progress averages.
         const userProgress = enrollment.course.progress[0]
         const enrollmentProgress = enrollment.progress || 0
+
+        const lessonIdsForCourse = lessonIdsByCourseId.get(enrollment.courseId) || []
+        let completedLessons = 0
+        let lessonProgressSum = 0
+        for (const lessonId of lessonIdsForCourse) {
+          const lp = progressByLessonId.get(lessonId)
+          const pct = lp?.progressPercentage ?? 0
+          lessonProgressSum += pct
+          if (lp?.completedAt != null || pct >= 100) completedLessons++
+        }
+        const derivedPct = lessonIdsForCourse.length > 0 ? Math.round(lessonProgressSum / lessonIdsForCourse.length) : 0
+
         const progressPercentage = userProgress
           ? userProgress.progressPercentage
-          : enrollmentProgress
+          : (enrollmentProgress > 0 ? enrollmentProgress : derivedPct)
 
         return {
           ...enrollment.course,
@@ -956,7 +991,7 @@ export class CourseService {
           enrollmentStatus: enrollment.status, // Include enrollment status
           enrollmentProgress: enrollmentProgress, // Include enrollment progress
           progress: {
-            completedLessons: 0, // This would need to be calculated based on actual progress
+            completedLessons,
             totalLessons: enrollment.course._count.lessons_data,
             percentage: progressPercentage
           }

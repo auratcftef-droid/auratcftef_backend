@@ -1,6 +1,8 @@
 // @ts-nocheck
-export {};
-const { PrismaClient } = require('@prisma/client');
+// NOTE: This file previously referenced non-existent Prisma models (lesson/enrollment/lessonProgress)
+// and even used an undefined `prisma` variable, causing 500s on progress updates.
+// The platform uses CourseLesson/CourseEnrollment/UserProgress in the Prisma schema.
+const { prisma } = require('@infrastructure/prisma/connection');
 const { logger } = require('@shared/utils/logger');
 const { ValidationError, NotFoundError } = require('@shared/utils/errors');
 
@@ -10,59 +12,32 @@ class CourseProgressService {
    */
   static async enrollInCourse(userId, courseId) {
     try {
-      // Check if course exists
+      // This method is not used by the current student flow (enrollment is handled elsewhere).
+      // Keep it functional using the correct schema models.
       const course = await prisma.course.findUnique({
         where: { id: courseId },
-        include: { lessons: true }
+        select: { id: true }
       });
+      if (!course) throw new NotFoundError('Course not found');
 
-      if (!course) {
-        throw new NotFoundError('Course not found');
-      }
-
-      // Check if already enrolled
-      const existingEnrollment = await prisma.enrollment.findFirst({
+      const existingEnrollment = await prisma.courseEnrollment.findFirst({
         where: { userId, courseId }
       });
+      if (existingEnrollment) throw new ValidationError('User already enrolled in this course');
 
-      if (existingEnrollment) {
-        throw new ValidationError('User already enrolled in this course');
-      }
-
-      // Create enrollment
-      const enrollment = await prisma.enrollment.create({
+      const enrollment = await prisma.courseEnrollment.create({
         data: {
           userId,
           courseId,
           status: 'ACTIVE',
+          progress: 0,
           enrolledAt: new Date(),
-          progress: 0
+          lastAccessAt: new Date()
         }
       });
 
-      // Create lesson progress entries
-      if (course.lessons && course.lessons.length > 0) {
-        const lessonProgressData = course.lessons.map(lesson => ({
-          userId,
-          lessonId: lesson.id,
-          status: 'NOT_STARTED',
-          progress: 0
-        }));
-
-        await prisma.lessonProgress.createMany({
-          data: lessonProgressData
-        });
-      }
-
       logger.info('User enrolled in course', { userId, courseId, enrollmentId: enrollment.id });
-
-      return {
-        enrollmentId: enrollment.id,
-        courseId,
-        status: 'ACTIVE',
-        progress: 0,
-        enrolledAt: enrollment.enrolledAt
-      };
+      return enrollment;
     } catch (error) {
       logger.error('Failed to enroll user in course', { userId, courseId, error });
       throw error;
@@ -74,45 +49,47 @@ class CourseProgressService {
    */
   static async updateLessonProgress(userId, lessonId, progressData) {
     try {
-      const { status, progress, timeSpent, completedAt } = progressData;
+      const { status, progress, timeSpent, completedAt } = progressData || {};
+      const normalizedStatus = status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS';
+      const clampedProgress = Math.min(100, Math.max(0, Number(progress ?? 0)));
+      const timeSpentSeconds = Math.max(0, Math.floor(Number(timeSpent ?? 0)));
 
       // Validate lesson exists and user is enrolled
-      const lesson = await prisma.lesson.findUnique({
+      const lesson = await prisma.courseLesson.findUnique({
         where: { id: lessonId },
-        include: { course: true }
+        select: { id: true, courseId: true }
       });
 
       if (!lesson) {
         throw new NotFoundError('Lesson not found');
       }
 
-      const enrollment = await prisma.enrollment.findFirst({
-        where: { userId, courseId: lesson.courseId, status: 'ACTIVE' }
+      const enrollment = await prisma.courseEnrollment.findFirst({
+        where: { userId, courseId: lesson.courseId, status: { in: ['ACTIVE', 'IN_PROGRESS', 'STARTED'] } },
+        select: { id: true, status: true }
       });
 
       if (!enrollment) {
         throw new NotFoundError('User not enrolled in this course');
       }
 
-      // Update lesson progress
-      const lessonProgress = await prisma.lessonProgress.upsert({
-        where: {
-          userId_lessonId: { userId, lessonId }
-        },
+      // Persist per-lesson progress in `user_progress` (contentType: LESSON)
+      const lessonProgress = await prisma.userProgress.upsert({
+        where: { userId_contentId_contentType: { userId, contentId: lessonId, contentType: 'LESSON' } },
         update: {
-          status,
-          progress: Math.min(100, Math.max(0, progress)),
-          timeSpent: (timeSpent || 0),
-          completedAt: status === 'COMPLETED' ? (completedAt || new Date()) : null,
-          updatedAt: new Date()
+          progressPercentage: clampedProgress,
+          timeSpent: { increment: timeSpentSeconds },
+          completedAt: normalizedStatus === 'COMPLETED' || clampedProgress >= 100 ? (completedAt ? new Date(completedAt) : new Date()) : null,
+          lastAccessAt: new Date()
         },
         create: {
           userId,
-          lessonId,
-          status,
-          progress: Math.min(100, Math.max(0, progress)),
-          timeSpent: (timeSpent || 0),
-          completedAt: status === 'COMPLETED' ? (completedAt || new Date()) : null
+          contentId: lessonId,
+          contentType: 'LESSON',
+          progressPercentage: clampedProgress,
+          timeSpent: timeSpentSeconds,
+          completedAt: normalizedStatus === 'COMPLETED' || clampedProgress >= 100 ? (completedAt ? new Date(completedAt) : new Date()) : null,
+          lastAccessAt: new Date()
         }
       });
 
@@ -122,8 +99,8 @@ class CourseProgressService {
       logger.info('Lesson progress updated', {
         userId,
         lessonId,
-        status,
-        progress: lessonProgress.progress
+        status: normalizedStatus,
+        progress: lessonProgress.progressPercentage
       });
 
       return lessonProgress;
@@ -138,48 +115,68 @@ class CourseProgressService {
    */
   static async updateCourseProgress(userId, courseId) {
     try {
-      // Get all lessons in the course
-      const lessons = await prisma.lesson.findMany({
+      // IMPORTANT: Do not filter by `isPublished` here.
+      // Many courses/lessons are visible to enrolled users even when `isPublished` is false,
+      // and filtering would make progress permanently stay at 0%.
+      const lessons = await prisma.courseLesson.findMany({
         where: { courseId },
-        include: {
-          progress: {
-            where: { userId }
-          }
-        }
+        select: { id: true }
+      });
+      if (!lessons || lessons.length === 0) return;
+
+      const lessonIds = lessons.map(l => l.id);
+      const progressRows = await prisma.userProgress.findMany({
+        where: { userId, contentType: 'LESSON', contentId: { in: lessonIds } },
+        select: { contentId: true, progressPercentage: true, completedAt: true }
       });
 
-      if (lessons.length === 0) {
-        return;
-      }
+      const progressByLessonId = new Map(progressRows.map(p => [p.contentId, p]));
 
-      // Calculate overall progress
       let totalProgress = 0;
       let completedLessons = 0;
-
-      lessons.forEach(lesson => {
-        const progress = lesson.progress[0];
-        if (progress) {
-          totalProgress += progress.progress;
-          if (progress.status === 'COMPLETED') {
-            completedLessons++;
-          }
-        }
-      });
+      for (const lesson of lessons) {
+        const p = progressByLessonId.get(lesson.id);
+        const pct = p?.progressPercentage ?? 0;
+        totalProgress += pct;
+        if ((p?.completedAt != null) || pct >= 100) completedLessons++;
+      }
 
       const overallProgress = Math.round(totalProgress / lessons.length);
-      const isCompleted = completedLessons === lessons.length;
+      const isCompleted = completedLessons >= lessons.length;
 
-      // Update enrollment
-      const enrollment = await prisma.enrollment.update({
-        where: {
-          userId_courseId: { userId, courseId }
-        },
+      // Store course-level progress in enrollment (used by dashboards)
+      const enrollment = await prisma.courseEnrollment.update({
+        where: { userId_courseId: { userId, courseId } },
         data: {
           progress: overallProgress,
           status: isCompleted ? 'COMPLETED' : 'ACTIVE',
-          completedAt: isCompleted ? new Date() : null
+          completedAt: isCompleted ? new Date() : null,
+          lastAccessAt: new Date()
         }
       });
+
+      // Also store course-level progress in `user_progress` (contentType: COURSE) for consistency
+      try {
+        await prisma.userProgress.upsert({
+          where: { userId_contentId_contentType: { userId, contentId: courseId, contentType: 'COURSE' } },
+          update: {
+            progressPercentage: overallProgress,
+            completedAt: isCompleted ? new Date() : null,
+            lastAccessAt: new Date()
+          },
+          create: {
+            userId,
+            contentId: courseId,
+            contentType: 'COURSE',
+            progressPercentage: overallProgress,
+            timeSpent: 0,
+            completedAt: isCompleted ? new Date() : null,
+            lastAccessAt: new Date()
+          }
+        });
+      } catch (e) {
+        // Non-critical: enrollment is still updated.
+      }
 
       // If course completed, trigger completion events
       if (isCompleted && enrollment.status !== 'COMPLETED') {
@@ -435,9 +432,11 @@ class CourseProgressService {
       try {
         const XPService = require('./xpService').default;
         const StatisticsService = require('./statisticsService').default;
+        const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService;
 
         await XPService.awardCourseCompletionXP(userId, courseId);
         await StatisticsService.incrementCoursesCompleted(userId);
+        await AchievementTriggerService.checkCourseAchievements(userId, courseId);
 
         // Update full statistics asynchronously
         StatisticsService.updateUserStatistics(userId).catch((err) => {

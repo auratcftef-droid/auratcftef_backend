@@ -433,6 +433,22 @@ export class LiveSessionService {
         }
       });
 
+      // Award XP for live session attendance
+      try {
+        const XPService = require('./XpService').default;
+        await XPService.awardLiveSessionAttendanceXP(userId, sessionId);
+      } catch (xpError: any) {
+        logger.error('Failed to award XP for live session attendance', { userId, sessionId, error: xpError.message });
+      }
+
+      // Check live session attendance achievements
+      try {
+        const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService;
+        await AchievementTriggerService.checkLiveSessionAchievements(userId);
+      } catch (achievementError: any) {
+        logger.error('Failed to check live session achievements', { userId, sessionId, error: achievementError.message });
+      }
+
       logger.info('User registered for live session successfully', { sessionId, userId });
     } catch (error) {
       logger.error('Failed to register for live session', { sessionId, userId, error });

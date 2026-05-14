@@ -38,8 +38,8 @@ class ImmigrationSimulationService extends BaseSimulationService {
     return ImmigrationInterviewFlow.processResponse(sessionId, userId, data);
   }
 
-  async completeSession(sessionId: string, userId: string, callIdOverride?: string) {
-    return ImmigrationInterviewFlow.completeSession(sessionId, userId, callIdOverride);
+  async completeSession(sessionId: string, userId: string, callIdOverride?: string, transcript?: string) {
+    return ImmigrationInterviewFlow.completeSession(sessionId, userId, callIdOverride, transcript);
   }
 
   async updateCallId(sessionId: string, userId: string | null, callId: string) {

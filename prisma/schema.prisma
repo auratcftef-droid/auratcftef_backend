@@ -710,7 +710,9 @@ model Simulation {
   levelAchieved        String?
   createdAt            DateTime          @default(now())
   startedAt            DateTime?
+  pausedAt             DateTime?
   completedAt          DateTime?
+  totalPausedTime      Int               @default(0)
   levelAssessments     LevelAssessment[]
 
   @@index([createdAt])
@@ -861,7 +863,7 @@ model VoiceSimulation {
   pronunciationScore      Float?
   coherenceScore          Float?
   feedback                String?
-  duration                Int                   @default(300)
+  duration                Int                   @default(600)
   notificationSent        Boolean               @default(false)
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt

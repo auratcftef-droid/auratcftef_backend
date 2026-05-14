@@ -4,6 +4,11 @@ import { VoiceSessionManager } from './VoiceSessionManager';
 const mistralApiManager = require('@shared/utils/mistralApiManager').default || require('@shared/utils/mistralApiManager');
 
 export class VoiceSimulationAI {
+    // Per-simulation rate limit timestamps for fetchNextQuestion (in-memory).
+    // Prevents the AI/student from spamming the question fetch endpoint.
+    private static lastFetchAt: Map<string, number> = new Map();
+    private static readonly MIN_FETCH_INTERVAL_MS = 8000; // 8 seconds between questions
+
     public static async handleFetchNextQuestion(
         simulationId: string,
         level: string,
@@ -12,13 +17,35 @@ export class VoiceSimulationAI {
         callId?: string
     ): Promise<any> {
         try {
+            // Rate limit: enforce minimum interval between question fetches per simulation
+            const now = Date.now();
+            const last = this.lastFetchAt.get(simulationId) || 0;
+            const elapsed = now - last;
+            if (last > 0 && elapsed < this.MIN_FETCH_INTERVAL_MS) {
+                const waitSeconds = Math.ceil((this.MIN_FETCH_INTERVAL_MS - elapsed) / 1000);
+                return {
+                    success: false,
+                    rateLimited: true,
+                    retryAfterSeconds: waitSeconds,
+                    guidance: `Attendez la réponse de l'étudiant avant de poser une nouvelle question.`
+                };
+            }
+            this.lastFetchAt.set(simulationId, now);
+
             const { session, prismaSession } = await VoiceSessionManager.loadSessionState(simulationId, callId);
             if (!session) throw new Error('Active session not found');
 
             const elapsedSeconds = Math.floor((Date.now() - session.startTime.getTime()) / 1000);
             const normalizedRequestedLevel = (level || session.currentLevel || 'A1').toUpperCase();
 
-            const timelineWindow = this.determineTimelineWindow(elapsedSeconds);
+            // Load the simulation's configured duration so percentage-based phases align correctly.
+            // Falls back to 600s (10 minutes) if the simulation record can't be loaded.
+            const simRecord = await prisma.voiceSimulation.findUnique({
+                where: { id: simulationId },
+                select: { duration: true }
+            });
+            const simulationDuration = simRecord?.duration && simRecord.duration > 0 ? simRecord.duration : 600;
+            const timelineWindow = this.determineTimelineWindow(elapsedSeconds, simulationDuration);
             let levelToUse = timelineWindow.allowedLevels.includes(normalizedRequestedLevel)
                 ? normalizedRequestedLevel
                 : timelineWindow.fallbackLevel;
@@ -31,7 +58,32 @@ export class VoiceSimulationAI {
                 : questions;
 
             const askedQuestionIds = session.askedQuestions ? Array.from(session.askedQuestions.keys()) : [];
-            const exclusionSet = new Set([...(excludeQuestionIds || []), ...askedQuestionIds]);
+
+            // ANTI-MEMORIZATION: also exclude questions the same user saw in their last 5 simulations.
+            // Prevents students from gaming the system by re-running simulations to memorize questions.
+            let recentlySeenIds: string[] = [];
+            try {
+                const userId = session.userId;
+                if (userId) {
+                    const recentSims = await prisma.voiceSimulation.findMany({
+                        where: { userId, id: { not: simulationId } },
+                        orderBy: { createdAt: 'desc' },
+                        take: 5,
+                        select: { questionsData: true }
+                    });
+                    for (const r of recentSims) {
+                        const responses = (r.questionsData as any)?.responses || [];
+                        for (const resp of responses) {
+                            if (resp.questionId) recentlySeenIds.push(resp.questionId);
+                        }
+                    }
+                }
+            } catch (e: any) {
+                // Non-blocking: if this fails, just don't apply the cross-session filter
+                console.warn('Recently-seen lookup failed:', e?.message);
+            }
+
+            const exclusionSet = new Set([...(excludeQuestionIds || []), ...askedQuestionIds, ...recentlySeenIds]);
 
             let availableQuestions = filteredQuestions.filter((q: any) => !exclusionSet.has(q.id || q.questionId || JSON.stringify(q)));
 
@@ -95,10 +147,18 @@ export class VoiceSimulationAI {
         }
     }
 
-    private static determineTimelineWindow(seconds: number) {
-        if (seconds < 120) return { phase: 'A', allowedLevels: ['A1', 'A2'], fallbackLevel: 'A1', preferredCategory: 'GENERAL' };
-        if (seconds < 240) return { phase: 'B', allowedLevels: ['B1', 'B2'], fallbackLevel: 'B1', preferredCategory: 'WORK' };
-        return { phase: 'C', allowedLevels: ['B2', 'C1', 'C2'], fallbackLevel: 'B2', preferredCategory: 'IMMIGRATION' };
+    private static determineTimelineWindow(elapsedSeconds: number, totalDuration?: number) {
+        // Default to 10 minutes (600s) if no duration provided
+        const duration = totalDuration || 600;
+        const progress = elapsedSeconds / duration;
+
+        if (progress < 0.3) {
+            return { phase: 'A', allowedLevels: ['A1', 'A2'], fallbackLevel: 'A1', preferredCategory: 'GENERAL' };
+        } else if (progress < 0.7) {
+            return { phase: 'B', allowedLevels: ['B1', 'B2'], fallbackLevel: 'B1', preferredCategory: 'WORK' };
+        } else {
+            return { phase: 'C', allowedLevels: ['B2', 'C1', 'C2'], fallbackLevel: 'B2', preferredCategory: 'IMMIGRATION' };
+        }
     }
 
     public static async handleStoreQuestionResponse(
@@ -114,12 +174,27 @@ export class VoiceSimulationAI {
         const { session, prismaSession } = await VoiceSessionManager.loadSessionState(simulationId, callId);
         if (!session) throw new Error('Active session not found');
 
+        // VALIDITY: reject responses that are too short to be meaningfully scored.
+        // Minimum: 4 words OR 15 characters. Below this, ask the AI to re-prompt.
+        const trimmed = (studentResponse || '').trim();
+        const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+        const tooShort = wordCount < 4 || trimmed.length < 15;
+        if (tooShort) {
+            return {
+                success: false,
+                rejected: true,
+                reason: 'response_too_short',
+                guidance: 'La réponse est trop courte. Demandez à l\'étudiant de développer davantage.',
+                questionId
+            };
+        }
+
         const responseData = {
             questionId,
             questionText,
             questionLevel: questionLevel || session.currentLevel,
             questionCategory: questionCategory || 'GENERAL',
-            studentResponse,
+            studentResponse: trimmed,
             timestamp: timestamp ? new Date(timestamp) : new Date()
         };
 
@@ -233,13 +308,28 @@ export class VoiceSimulationAI {
         const { session } = await VoiceSessionManager.loadSessionState(simulationId, callId);
         if (!session) throw new Error('Active session not found');
 
+        // Load actual configured duration from DB instead of hardcoded 300s
+        const simRecord = await prisma.voiceSimulation.findUnique({
+            where: { id: simulationId },
+            select: { duration: true }
+        });
+        const totalDuration = simRecord?.duration && simRecord.duration > 0 ? simRecord.duration : 600;
+
         const elapsedTime = (Date.now() - session.startTime.getTime()) / 1000;
-        const remainingTime = 300 - elapsedTime;
+        const remainingTime = Math.max(0, totalDuration - elapsedTime);
+
+        // Target ~1 question per minute. shouldAskMore is true while time remains
+        // and we haven't hit a generous upper bound (questions/min * 1.5)
+        const targetQuestions = Math.ceil(totalDuration / 60);
+        const upperBound = Math.ceil(targetQuestions * 1.5);
+        const shouldAskMore = remainingTime > 30 && session.questionCount < upperBound;
+
         return {
-            questionCount: session.questionCount,
             elapsedTime: Math.round(elapsedTime),
             remainingTime: Math.round(remainingTime),
-            shouldAskMore: session.questionCount < 8
+            shouldAskMore
+            // NOTE: questionCount intentionally NOT exposed - prevents the AI/student
+            // from gaming the count. The AI decides based on shouldAskMore + remainingTime.
         };
     }
 

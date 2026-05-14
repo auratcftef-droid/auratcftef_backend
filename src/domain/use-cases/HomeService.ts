@@ -3,6 +3,7 @@ import { logger } from '@shared/utils/logger'
 import { AIService } from './AiService'
 import { UsageTracker } from './subscriptions/UsageTracker'
 import { cacheService } from './CacheService'
+import { pusher } from './PusherService'
 // Updated for timeRemaining support
 
 export interface LearningProfile {
@@ -92,6 +93,7 @@ export interface AIMessages {
 
 export interface StudySessionData {
   isActive: boolean
+  isPaused: boolean
   startedAt?: string
   currentDuration: number
   dailyGoal: number
@@ -202,7 +204,6 @@ export class HomeService {
   // Get study session data - OPTIMIZED VERSION
   static async getStudySessionDataOptimized(userId: string): Promise<StudySessionData> {
     try {
-      // Single query for today's sessions
       const today = new Date()
       today.setHours(0, 0, 0, 0)
 
@@ -214,26 +215,41 @@ export class HomeService {
         select: {
           startedAt: true,
           completedAt: true,
+          pausedAt: true,
+          totalPausedTime: true,
           timeRemaining: true
         },
         orderBy: { startedAt: 'desc' }
       })
 
-      // Quick calculations
       const totalTimeToday = sessions.reduce((total, session) => {
-        if (session.completedAt) {
-          return total + (session.completedAt.getTime() - session.startedAt.getTime())
+        if (session.completedAt && session.startedAt) {
+          const raw = session.completedAt.getTime() - session.startedAt.getTime()
+          const paused = session.totalPausedTime || 0
+          return total + Math.max(0, raw - paused)
         }
         return total
       }, 0)
 
       const activeSession = sessions.find(session => !session.completedAt)
-      const dailyGoal = 15 * 60 * 1000 // 15 minutes
+      const isPaused = activeSession?.pausedAt !== null && activeSession?.pausedAt !== undefined
+      const dailyGoal = 15 * 60 * 1000
+
+      let currentDuration = 0
+      if (activeSession && activeSession.startedAt) {
+        const pausedTime = activeSession.totalPausedTime || 0
+        if (isPaused && activeSession.pausedAt) {
+          currentDuration = activeSession.pausedAt.getTime() - activeSession.startedAt.getTime() - pausedTime
+        } else {
+          currentDuration = Date.now() - activeSession.startedAt.getTime() - pausedTime
+        }
+      }
 
       return {
         isActive: !!activeSession,
+        isPaused,
         startedAt: activeSession?.startedAt.toISOString(),
-        currentDuration: activeSession ? Date.now() - activeSession.startedAt.getTime() : 0,
+        currentDuration: Math.max(0, currentDuration),
         dailyGoal,
         progress: Math.min((totalTimeToday / dailyGoal) * 100, 100),
         totalTimeToday,
@@ -243,6 +259,7 @@ export class HomeService {
       logger.error('Error getting study session data:', error)
       return {
         isActive: false,
+        isPaused: false,
         currentDuration: 0,
         dailyGoal: 15 * 60 * 1000,
         progress: 0,
@@ -255,42 +272,49 @@ export class HomeService {
   // Get study session data - ORIGINAL
   static async getStudySessionData(userId: string): Promise<StudySessionData> {
     try {
-      // Get today's study sessions
       const today = new Date()
       today.setHours(0, 0, 0, 0)
 
       const sessions = await prisma.simulation.findMany({
         where: {
           userId,
-          startedAt: {
-            gte: today
-          }
+          startedAt: { gte: today }
         },
         orderBy: { startedAt: 'desc' }
       })
 
-      // Calculate total time today
       const totalTimeToday = sessions.reduce((total, session) => {
-        if (session.completedAt) {
-          return total + (session.completedAt.getTime() - session.startedAt.getTime())
+        if (session.completedAt && session.startedAt) {
+          const raw = session.completedAt.getTime() - session.startedAt.getTime()
+          const paused = session.totalPausedTime || 0
+          return total + Math.max(0, raw - paused)
         }
         return total
       }, 0)
 
-      // Get active session
       const activeSession = sessions.find(session => !session.completedAt)
+      const isPaused = activeSession?.pausedAt !== null && activeSession?.pausedAt !== undefined
+      const dailyGoal = 15 * 60 * 1000
 
-      // Get user's daily goal (default 15 minutes)
-      const dailyGoal = 15 * 60 * 1000 // 15 minutes in milliseconds
+      let currentDuration = 0
+      if (activeSession && activeSession.startedAt) {
+        const pausedTime = activeSession.totalPausedTime || 0
+        if (isPaused && activeSession.pausedAt) {
+          currentDuration = activeSession.pausedAt.getTime() - activeSession.startedAt.getTime() - pausedTime
+        } else {
+          currentDuration = Date.now() - activeSession.startedAt.getTime() - pausedTime
+        }
+      }
 
       return {
         isActive: !!activeSession,
+        isPaused,
         startedAt: activeSession?.startedAt.toISOString(),
-        currentDuration: activeSession ? Date.now() - activeSession.startedAt.getTime() : 0,
+        currentDuration: Math.max(0, currentDuration),
         dailyGoal,
         progress: Math.min((totalTimeToday / dailyGoal) * 100, 100),
         totalTimeToday,
-        timeRemaining: activeSession?.timeRemaining || 900 // Default 15 minutes
+        timeRemaining: activeSession?.timeRemaining || 900
       }
     } catch (error) {
       logger.error('Error getting study session data:', error)
@@ -301,7 +325,6 @@ export class HomeService {
   // Start study session
   static async startStudySession(userId: string, timeRemaining?: number) {
     try {
-      // Check if there's already an active session
       const activeSession = await prisma.simulation.findFirst({
         where: {
           userId,
@@ -310,16 +333,22 @@ export class HomeService {
       })
 
       if (activeSession) {
-        return {
-          isActive: true,
-          startedAt: activeSession.startedAt.toISOString(),
-          timeRemaining: activeSession.timeRemaining || 900, // Default 15 minutes
-          message: 'Study session already active'
+        // If paused, clear pause and resume
+        if (activeSession.pausedAt) {
+          const pausedDuration = Date.now() - activeSession.pausedAt.getTime()
+          await prisma.simulation.update({
+            where: { id: activeSession.id },
+            data: {
+              pausedAt: null,
+              totalPausedTime: { increment: pausedDuration }
+            }
+          })
         }
+        return await this.getStudySessionData(userId)
       }
 
       // Create new study session with target time
-      const session = await prisma.simulation.create({
+      await prisma.simulation.create({
         data: {
           userId,
           type: 'study',
@@ -327,7 +356,7 @@ export class HomeService {
           status: 'IN_PROGRESS',
           questions: '{}',
           answers: '{}',
-          timeRemaining: timeRemaining || 900, // Default 15 minutes (900 seconds)
+          timeRemaining: timeRemaining || 900,
           maxScore: 100,
           startedAt: new Date()
         }
@@ -335,20 +364,21 @@ export class HomeService {
 
       await cacheService.delete(`dashboard:user:${userId}`)
 
-      return {
-        isActive: true,
-        startedAt: session.startedAt.toISOString(),
-        timeRemaining: session.timeRemaining,
-        message: 'Study session started successfully'
-      }
+      // Emit Pusher event for real-time dashboard update
+      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+        userId,
+        timestamp: new Date().toISOString()
+      })
+
+      return await this.getStudySessionData(userId)
     } catch (error) {
       logger.error('Error starting study session:', error)
       throw error
     }
   }
 
-  // Stop study session
-  static async stopStudySession(userId: string) {
+  // Pause study session
+  static async pauseStudySession(userId: string) {
     try {
       const activeSession = await prisma.simulation.findFirst({
         where: {
@@ -358,51 +388,201 @@ export class HomeService {
       })
 
       if (!activeSession) {
-        return {
-          isActive: false,
-          message: 'No active study session found'
-        }
+        return await this.getStudySessionData(userId)
       }
 
-      // Update session with end time
       await prisma.simulation.update({
         where: { id: activeSession.id },
-        data: { completedAt: new Date() }
+        data: {
+          pausedAt: new Date(),
+          status: 'PAUSED'
+        }
       })
 
       await cacheService.delete(`dashboard:user:${userId}`)
 
-      return {
-        isActive: false,
-        message: 'Study session stopped successfully'
-      }
+      // Emit Pusher event for real-time dashboard update
+      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+        userId,
+        timestamp: new Date().toISOString()
+      })
+
+      return await this.getStudySessionData(userId)
     } catch (error) {
-      logger.error('Error stopping study session:', error)
+      logger.error('Error pausing study session:', error)
       throw error
     }
   }
 
-  // Reset study session
-  static async resetStudySession(userId: string) {
+  // Resume study session
+  static async resumeStudySession(userId: string) {
     try {
-      // Stop any active session
-      await prisma.simulation.updateMany({
+      const activeSession = await prisma.simulation.findFirst({
         where: {
           userId,
           completedAt: null
-        },
-        data: { completedAt: new Date() }
+        }
+      })
+
+      if (!activeSession || !activeSession.pausedAt) {
+        return await this.getStudySessionData(userId)
+      }
+
+      const pausedDuration = Date.now() - activeSession.pausedAt.getTime()
+
+      await prisma.simulation.update({
+        where: { id: activeSession.id },
+        data: {
+          pausedAt: null,
+          status: 'IN_PROGRESS',
+          totalPausedTime: { increment: pausedDuration }
+        }
       })
 
       await cacheService.delete(`dashboard:user:${userId}`)
 
-      return {
-        isActive: false,
-        message: 'Study session reset successfully'
+      // Emit Pusher event for real-time dashboard update
+      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+        userId,
+        timestamp: new Date().toISOString()
+      })
+
+      return await this.getStudySessionData(userId)
+    } catch (error) {
+      logger.error('Error resuming study session:', error)
+      throw error
+    }
+  }
+
+  // Complete (finish) study session
+  static async completeStudySession(userId: string) {
+    try {
+      const activeSession = await prisma.simulation.findFirst({
+        where: {
+          userId,
+          completedAt: null
+        }
+      })
+
+      if (!activeSession) {
+        return await this.getStudySessionData(userId)
       }
+
+      let extraPausedTime = 0
+      if (activeSession.pausedAt) {
+        extraPausedTime = Date.now() - activeSession.pausedAt.getTime()
+      }
+
+      await prisma.simulation.update({
+        where: { id: activeSession.id },
+        data: {
+          completedAt: new Date(),
+          status: 'COMPLETED',
+          pausedAt: null,
+          totalPausedTime: { increment: extraPausedTime }
+        }
+      })
+
+      await cacheService.delete(`dashboard:user:${userId}`)
+
+      // Emit Pusher event for real-time dashboard update
+      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+        userId,
+        timestamp: new Date().toISOString()
+      })
+
+      return await this.getStudySessionData(userId)
+    } catch (error) {
+      logger.error('Error completing study session:', error)
+      throw error
+    }
+  }
+
+  // Reset study session - marks current as completed so user can start fresh
+  static async resetStudySession(userId: string) {
+    try {
+      const activeSession = await prisma.simulation.findFirst({
+        where: {
+          userId,
+          completedAt: null
+        }
+      })
+
+      if (activeSession) {
+        let extraPausedTime = 0
+        if (activeSession.pausedAt) {
+          extraPausedTime = Date.now() - activeSession.pausedAt.getTime()
+        }
+
+        await prisma.simulation.update({
+          where: { id: activeSession.id },
+          data: {
+            completedAt: new Date(),
+            status: 'COMPLETED',
+            pausedAt: null,
+            totalPausedTime: { increment: extraPausedTime }
+          }
+        })
+      }
+
+      await cacheService.delete(`dashboard:user:${userId}`)
+
+      // Emit Pusher event for real-time dashboard update
+      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+        userId,
+        timestamp: new Date().toISOString()
+      })
+
+      return await this.getStudySessionData(userId)
     } catch (error) {
       logger.error('Error resetting study session:', error)
       throw error
+    }
+  }
+
+  // Get study session history grouped by day
+  static async getStudySessionHistory(userId: string) {
+    try {
+      const sessions = await prisma.simulation.findMany({
+        where: {
+          userId,
+          type: 'study',
+          completedAt: { not: null }
+        },
+        select: {
+          startedAt: true,
+          completedAt: true,
+          totalPausedTime: true
+        },
+        orderBy: { startedAt: 'desc' }
+      })
+
+      // Group by date
+      const historyMap: Record<string, { date: string; totalTime: number; sessionsCount: number }> = {}
+
+      sessions.forEach((session) => {
+        if (!session.startedAt || !session.completedAt) return
+        const dateKey = session.startedAt.toISOString().split('T')[0]
+        const rawDuration = session.completedAt.getTime() - session.startedAt.getTime()
+        const pausedTime = session.totalPausedTime || 0
+        const duration = Math.max(0, rawDuration - pausedTime)
+
+        if (!historyMap[dateKey]) {
+          historyMap[dateKey] = { date: dateKey, totalTime: 0, sessionsCount: 0 }
+        }
+        historyMap[dateKey].totalTime += duration
+        historyMap[dateKey].sessionsCount += 1
+      })
+
+      const history = Object.values(historyMap).map((day) => ({
+        ...day,
+        totalTimeMinutes: Math.round(day.totalTime / (1000 * 60))
+      }))
+
+      return history
+    } catch (error) {
+      logger.error('Error getting study session history:', error)
+      return []
     }
   }
 
@@ -523,7 +703,7 @@ export class HomeService {
   private static async getAnalyticsDataOptimized(userId: string) {
     try {
       // Single query to get test results and sessions
-      const [testResults, weeklyStudySessions, allSimulations] = await Promise.all([
+      const [testResults, weeklyStudySessions, allSimulations, weeklyTestAttempts] = await Promise.all([
         prisma.testAttempt.findMany({
           where: {
             userId,
@@ -562,6 +742,19 @@ export class HomeService {
           },
           orderBy: { startedAt: 'desc' },
           take: 100
+        }),
+        prisma.testAttempt.findMany({
+          where: {
+            userId,
+            status: 'COMPLETED',
+            completedAt: {
+              gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) // Last 7 days
+            }
+          },
+          select: {
+            startedAt: true,
+            completedAt: true
+          }
         })
       ])
 
@@ -571,12 +764,21 @@ export class HomeService {
         ? Math.round(testResults.reduce((sum, result) => sum + (result.score || 0), 0) / testResults.length)
         : 0
 
-      const totalStudyTime = weeklyStudySessions.reduce((total, session) => {
+      const sessionTime = weeklyStudySessions.reduce((total, session) => {
         if (session.completedAt && session.startedAt) {
           return total + (session.completedAt.getTime() - session.startedAt.getTime())
         }
         return total
       }, 0)
+
+      const testTime = weeklyTestAttempts.reduce((total, attempt) => {
+        if (attempt.completedAt && attempt.startedAt) {
+          return total + (attempt.completedAt.getTime() - attempt.startedAt.getTime())
+        }
+        return total
+      }, 0)
+
+      const totalStudyTime = sessionTime + testTime
 
       const timeStudied = this.formatDuration(totalStudyTime)
       const weeklyProgress = Math.min(Math.round((totalStudyTime / (7 * 15 * 60 * 1000)) * 100), 100)
@@ -931,7 +1133,7 @@ REPONSE EN JSON:
   // Calculate study streak
   private static async calculateStudyStreak(userId: string): Promise<number> {
     try {
-      const [sessions, testResults] = await Promise.all([
+      const [sessions, testResults, lessonProgress, lessonCompletions, liveParticipation] = await Promise.all([
         prisma.simulation.findMany({
           where: { userId, startedAt: { not: null } },
           select: { startedAt: true },
@@ -941,30 +1143,57 @@ REPONSE EN JSON:
           where: { userId, status: 'COMPLETED', completedAt: { not: null } },
           select: { completedAt: true },
           orderBy: { completedAt: 'desc' }
+        }),
+        // Lesson progress updates count as study activity
+        prisma.userProgress.findMany({
+          where: { userId },
+          select: { updatedAt: true },
+          orderBy: { updatedAt: 'desc' },
+          take: 200
+        }),
+        // Lesson completions count as study activity
+        prisma.lessonCompletion.findMany({
+          where: { userId },
+          select: { completedAt: true },
+          orderBy: { completedAt: 'desc' },
+          take: 200
+        }),
+        // Live session participation counts as study activity
+        prisma.liveSessionParticipant.findMany({
+          where: { userId },
+          select: { joinedAt: true },
+          orderBy: { joinedAt: 'desc' },
+          take: 100
         })
       ])
+
+      // Build a set of active day timestamps (midnight UTC) for O(1) lookup
+      const activeDays = new Set<number>()
+
+      const addDay = (date: Date | null | undefined) => {
+        if (!date) return
+        const d = new Date(date)
+        d.setHours(0, 0, 0, 0)
+        activeDays.add(d.getTime())
+      }
+
+      for (const s of sessions) addDay(s.startedAt)
+      for (const t of testResults) addDay(t.completedAt)
+      for (const lp of lessonProgress) addDay(lp.updatedAt)
+      for (const lc of lessonCompletions) addDay(lc.completedAt)
+      for (const live of liveParticipation) addDay(live.joinedAt)
 
       let streak = 0
       const today = new Date()
       today.setHours(0, 0, 0, 0)
 
-      for (let i = 0; i < 30; i++) { // Check last 30 days
+      for (let i = 0; i < 90; i++) { // Check last 90 days
         const checkDate = new Date(today)
         checkDate.setDate(checkDate.getDate() - i)
 
-        const hasActivity = sessions.some(session => {
-          const sessionDate = new Date(session.startedAt!)
-          sessionDate.setHours(0, 0, 0, 0)
-          return sessionDate.getTime() === checkDate.getTime()
-        }) || testResults.some(test => {
-          const testDate = new Date(test.completedAt!)
-          testDate.setHours(0, 0, 0, 0)
-          return testDate.getTime() === checkDate.getTime()
-        })
-
-        if (hasActivity) {
+        if (activeDays.has(checkDate.getTime())) {
           streak++
-        } else if (i > 0) { // Break if we miss a day (except today)
+        } else if (i > 0) { // Allow today to have no activity without breaking streak
           break
         }
       }

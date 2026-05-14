@@ -413,6 +413,64 @@ export class CourseContentController {
       }
     }
   }
+
+  /**
+   * Update lesson progress
+   */
+  static async updateLessonProgress(req: Request, res: Response): Promise<void> {
+    try {
+      const { lessonId } = req.params;
+      const userId = req.user!.userId;
+      const { progress, timeSpent, status } = req.body;
+
+      const CourseProgressService = require('@domain/use-cases/CourseProgressService') as any;
+
+      const result = await CourseProgressService.updateLessonProgress(userId, lessonId, {
+        progress,
+        timeSpent,
+        status: status || 'IN_PROGRESS'
+      });
+
+      res.json({
+        success: true,
+        data: result,
+        message: 'Lesson progress updated successfully'
+      });
+    } catch (error) {
+      logger.error('Failed to update lesson progress', {
+        lessonId: req.params.lessonId,
+        error,
+        userId: req.user?.userId
+      });
+
+      if (error instanceof NotFoundError) {
+        res.status(404).json({
+          success: false,
+          error: {
+            message: error.message,
+            code: 'LESSON_NOT_FOUND'
+          }
+        });
+      } else if (error instanceof ValidationError) {
+        res.status(400).json({
+          success: false,
+          error: {
+            message: error.message,
+            code: 'VALIDATION_ERROR'
+          }
+        });
+      } else {
+        res.status(500).json({
+          success: false,
+          error: {
+            message: 'Failed to update lesson progress',
+            details: error instanceof Error ? error.message : 'Unknown error',
+            code: 'LESSON_PROGRESS_ERROR'
+          }
+        });
+      }
+    }
+  }
 }
 
 export class LessonController {
