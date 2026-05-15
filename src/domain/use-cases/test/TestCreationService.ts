@@ -121,7 +121,7 @@ export class TestCreationService {
                         firstQuestion: questionsData[0]
                     });
 
-                    const questionsToCreate = questionsData.map((question, index) => {
+                    const questionsToCreate = await Promise.all(questionsData.map(async (question, index) => {
                         let optionsJson: any = null;
                         if (question.options) {
                             if (Array.isArray(question.options)) {
@@ -172,7 +172,26 @@ export class TestCreationService {
                         const category = question.category || testData.category;
                         const level = question.level || testData.level;
 
-                        logger.info('Question data prepared', { index, questionText: question.questionText?.substring(0, 50), type: question.type, optionsIsArray: Array.isArray(optionsJson), correctAnswerType: typeof correctAnswerJson, category, level });
+                        // Handle passage file upload to Cloudinary
+                        let passageFileUrl = question.fileUrl || null;
+                        if (question.passageFile && typeof question.passageFile === 'object') {
+                            try {
+                                const uploadResult = await CloudinaryService.uploadBuffer(
+                                    Buffer.from(question.passageFile.buffer),
+                                    {
+                                        folder: 'test-passages',
+                                        resource_type: 'raw',
+                                        public_id: `passage-${test.id}-${index}`
+                                    }
+                                );
+                                passageFileUrl = uploadResult.secure_url;
+                                logger.info('Passage file uploaded to Cloudinary', { questionIndex: index, url: passageFileUrl });
+                            } catch (error) {
+                                logger.error('Failed to upload passage file to Cloudinary', { error, questionIndex: index });
+                            }
+                        }
+
+                        logger.info('Question data prepared', { index, questionText: question.questionText?.substring(0, 50), type: question.type, optionsIsArray: Array.isArray(optionsJson), correctAnswerType: typeof correctAnswerJson, category, level, hasPassage: !!question.passage, hasFileUrl: !!passageFileUrl });
 
                         return {
                             testId: test.id,
@@ -183,12 +202,12 @@ export class TestCreationService {
                             points: question.points || 1,
                             explanation: question.explanation || null,
                             passage: question.passage || null,
-                            fileUrl: question.fileUrl || null,
+                            fileUrl: passageFileUrl,
                             order: question.order || index + 1,
                             level: level,
                             category: category
                         };
-                    });
+                    }));
 
                     await tx.testQuestion.createMany({ data: questionsToCreate });
                     logger.info('Questions created successfully', { testId: test.id, questionCount: questionsToCreate.length });
@@ -574,7 +593,30 @@ export class TestCreationService {
             if (!test) throw new NotFoundError('Test not found');
             if (test.createdById !== userId) throw new AuthorizationError('Access denied. You can only update questions for your own tests.');
 
-            const question = await prisma.testQuestion.update({ where: { id: questionId, testId }, data: questionData });
+            // Handle passage file upload to Cloudinary
+            let passageFileUrl = questionData.fileUrl || null;
+            if (questionData.passageFile && typeof questionData.passageFile === 'object') {
+                try {
+                    const uploadResult = await CloudinaryService.uploadBuffer(
+                        Buffer.from(questionData.passageFile.buffer),
+                        {
+                            folder: 'test-passages',
+                            resource_type: 'raw',
+                            public_id: `passage-${test.id}-${questionId}`
+                        }
+                    );
+                    passageFileUrl = uploadResult.secure_url;
+                    logger.info('Passage file uploaded to Cloudinary during update', { questionId, url: passageFileUrl });
+                } catch (error) {
+                    logger.error('Failed to upload passage file to Cloudinary during update', { error, questionId });
+                }
+            }
+
+            // Remove passageFile from data before updating (it's not a database field)
+            const { passageFile, ...updateData } = questionData;
+            updateData.fileUrl = passageFileUrl;
+
+            const question = await prisma.testQuestion.update({ where: { id: questionId, testId }, data: updateData });
             return question;
         } catch (error) {
             logger.error('Error updating test question', { error, testId, questionId, userId });

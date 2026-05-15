@@ -115,9 +115,13 @@ export class TestAnalyticsService {
                 const totalPoints = attempt.test.questions.reduce((sum, q) => sum + q.points, 0);
                 const earnedPoints = attempt.questions.reduce((sum, qa) => sum + (qa.isCorrect ? (qa.question?.points || 0) : 0), 0);
                 const percentage = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-                return percentage >= (attempt.test.passingScore || 60);
+                const passingScore = attempt.test.passingScore || 60;
+                const passed = percentage >= passingScore;
+                logger.info('DEBUG successRate calc', { attemptId: attempt.id, totalPoints, earnedPoints, percentage, passingScore, passed });
+                return passed;
             }).length;
             const successRate = totalAttempts > 0 ? Math.round((passedAttempts / totalAttempts) * 100) : 0;
+            logger.info('DEBUG successRate result', { totalAttempts, passedAttempts, successRate });
 
             let averageProgression = 0;
             if (Object.keys(progressionTrends).length > 0) {
@@ -242,7 +246,16 @@ export class TestAnalyticsService {
                     }
                 });
 
-                const avgTimePerSection = sectionTimes.length > 0 ? Math.round(sectionTimes.reduce((sum, t) => sum + t, 0) / sectionTimes.length) : 0;
+                // Calculate average time: use actual per-question times if available, otherwise estimate from total test time
+                let avgTimePerSection: number;
+                if (sectionTimes.length > 0) {
+                    avgTimePerSection = Math.round(sectionTimes.reduce((sum, t) => sum + t, 0) / sectionTimes.length);
+                } else if (attempt.timeSpent && totalQuestions > 0) {
+                    // Estimate: distribute total time proportionally by number of questions in section
+                    avgTimePerSection = Math.round(attempt.timeSpent / totalQuestions);
+                } else {
+                    avgTimePerSection = 0;
+                }
                 timeBySection[section] = sectionTimes;
 
                 sectionScores[section] = {

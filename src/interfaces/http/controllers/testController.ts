@@ -339,6 +339,19 @@ export class TestController {
       return;
     }
 
+    // Debug logging
+    console.log('GET ATTEMPT DEBUG - Returning attempt with questions:', {
+      attemptId,
+      questionCount: attempt.questions?.length || 0,
+      questions: attempt.questions?.map((qa: any) => ({
+        questionId: qa.questionId,
+        answer: qa.answer,
+        answerType: typeof qa.answer,
+        isCorrect: qa.isCorrect,
+        questionType: qa.question?.type
+      })) || []
+    });
+
     const response: ApiResponse = {
       success: true,
       data: { attempt },

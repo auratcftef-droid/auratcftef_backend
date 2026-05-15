@@ -351,6 +351,8 @@ model TestAttempt {
   startedAt   DateTime             @default(now())
   completedAt DateTime?
   score       Float?
+  cefrLevel   String?              // CEFR level from TCF/TEF scoring (A1, A2, B1, B2, C1, C2)
+  tcfData     Json?                // Full TCF 2026 scoring data
   timeSpent   Int?
   answers     Json?
   feedback    String?

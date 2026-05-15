@@ -1660,6 +1660,25 @@ router.post('/student-feedback', authenticate, async (req: Request, res: Respons
         // Determine task type for AI feedback
         let taskType: 'multiple-choice' | 'essay' | 'oral' | 'fill-in-the-blank' = 'multiple-choice'
         const qType = question.type?.toLowerCase() || ''
+
+        // SKIP AI feedback for multiple-choice questions (they are auto-corrected)
+        const isMultipleChoice = qType === 'multiple-choice' ||
+          qType === 'multiple_choice' ||
+          qType === 'mcq' ||
+          qType === 'choix-multiple' ||
+          qType === 'choix_multiple' ||
+          qType === 'qcm' ||
+          qType.includes('choice') ||
+          qType.includes('choix')
+
+        if (isMultipleChoice) {
+          // Return empty feedback for MCQs - they're auto-corrected, no AI needed
+          return Promise.resolve({
+            questionId: question.id || question.questionId || null,
+            feedback: ''
+          })
+        }
+
         if (qType === 'essay' || qType === 'writing' || qType.includes('essay') || qType.includes('writing')) {
           taskType = 'essay'
         } else if (qType === 'oral' || qType === 'expression_orale' || qType.includes('oral')) {

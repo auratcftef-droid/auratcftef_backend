@@ -5,6 +5,7 @@ import { SubscriptionTier, TestAttemptStatus, TestStatus } from '@prisma/client'
 import { logger } from '@shared/utils/logger';
 import { AIService } from '../AiService';
 import { cacheService } from '../CacheService';
+import { TcfTefScoringService } from '../TcfTefScoringService';
 
 export class TestAttemptService {
     /**
@@ -76,6 +77,19 @@ export class TestAttemptService {
     }> {
         try {
             const { attemptId, answers } = submitData;
+            
+            // Debug logging - log all incoming data
+            logger.info('SUBMIT DEBUG - Raw answers received', { 
+                attemptId, 
+                answersCount: answers?.length || 0,
+                answers: answers?.map(a => ({ 
+                    questionId: a.questionId, 
+                    answer: a.answer, 
+                    answerType: typeof a.answer,
+                    answerLength: a.answer?.length || 0
+                })) || []
+            });
+            
             const attempt = await prisma.testAttempt.findUnique({
                 where: { id: attemptId },
                 include: { test: { include: { questions: true } } }
@@ -89,11 +103,24 @@ export class TestAttemptService {
             let totalPoints = 0;
             const questionAnswers = [];
 
+            // Debug - log all question IDs
+            logger.info('SUBMIT DEBUG - Test questions', {
+                testId: attempt.testId,
+                questionIds: attempt.test.questions.map(q => ({ id: q.id, type: q.type, text: q.questionText?.substring(0, 50) }))
+            });
+
             for (const question of attempt.test.questions) {
                 const userAnswer = answers.find(a => a.questionId === question.id);
                 totalPoints += question.points;
 
                 if (userAnswer) {
+                    logger.info('SUBMIT DEBUG - Processing user answer', { 
+                        questionId: question.id, 
+                        questionType: question.type, 
+                        userAnswer: userAnswer.answer, 
+                        answerType: typeof userAnswer.answer,
+                        questionIdsMatch: true 
+                    });
                     const isCorrect = this.checkAnswer(question.correctAnswer, userAnswer.answer, question.type);
                     const pointsEarned = isCorrect ? question.points : 0;
                     totalScore += pointsEarned;
@@ -103,6 +130,7 @@ export class TestAttemptService {
                         isCorrect, pointsEarned, timeSpent: userAnswer.timeSpent || 0
                     });
                 } else {
+                    logger.warn('No user answer found for question', { questionId: question.id, questionType: question.type });
                     questionAnswers.push({
                         attemptId, questionId: question.id, answer: null,
                         isCorrect: false, pointsEarned: 0, timeSpent: 0
@@ -129,15 +157,35 @@ export class TestAttemptService {
                 finalTimeSpent = Math.floor((new Date().getTime() - attempt.startedAt.getTime()) / 1000);
             }
 
+            // Calculate TCF 2026 compliant score
+            let tcfScore;
+            try {
+                tcfScore = await TcfTefScoringService.calculateTcfScore(attemptId, userId);
+                logger.info('TCF 2026 Score calculated', { 
+                    attemptId, 
+                    cefrLevel: tcfScore.cefrLevel,
+                    scaledScore: tcfScore.scaledScore,
+                    percentage: tcfScore.percentage
+                });
+            } catch (tcfError) {
+                logger.warn('TCF scoring failed, falling back to basic scoring', { attemptId, error: tcfError });
+            }
+
+            // Use TCF score if available, otherwise fall back to percentage
+            const finalScore = tcfScore?.percentage ?? scorePercentage;
+            const cefrLevel = tcfScore?.cefrLevel;
+
             await prisma.testAttempt.update({
                 where: { id: attemptId },
                 data: {
                     status: TestAttemptStatus.COMPLETED,
                     completedAt: new Date(),
-                    score: scorePercentage,
+                    score: finalScore,
+                    cefrLevel: cefrLevel,
                     timeSpent: finalTimeSpent,
                     answers: answers as any, // TypeScript needs casting for JSON maps
-                    feedback: aiFeedback
+                    feedback: aiFeedback,
+                    tcfData: tcfScore as any // Store full TCF scoring data
                 }
             });
 
@@ -145,17 +193,26 @@ export class TestAttemptService {
                 const XPService = require('../XpService').default;
                 const StatisticsService = require('../StatisticsService').default;
                 const AchievementTriggerService = require('../AchievementTriggerService').AchievementTriggerService;
-                await XPService.awardTestCompletionXP(userId, attempt.testId, scorePercentage);
+                await XPService.awardTestCompletionXP(userId, attempt.testId, finalScore);
                 await StatisticsService.incrementTestsCompleted(userId);
-                await AchievementTriggerService.checkTestAchievements(userId, attempt.testId, scorePercentage);
+                await AchievementTriggerService.checkTestAchievements(userId, attempt.testId, finalScore);
                 StatisticsService.updateUserStatistics(userId).catch((err: any) => {
                     logger.error('Failed to update user statistics', { userId, error: err.message });
                 });
             } catch (xpError: any) {
-                logger.error('Failed to award XP for test completion', { userId, testId: attempt.testId, score: scorePercentage, error: xpError.message });
+                logger.error('Failed to award XP for test completion', { userId, testId: attempt.testId, score: finalScore, error: xpError.message });
             }
 
-            await prisma.testQuestionAnswer.createMany({ data: questionAnswers });
+            const created = await prisma.testQuestionAnswer.createMany({ data: questionAnswers });
+            logger.info('SUBMIT DEBUG - Answers stored in DB', { 
+                count: created.count,
+                questionAnswers: questionAnswers.map(qa => ({
+                    questionId: qa.questionId,
+                    answer: qa.answer,
+                    answerType: typeof qa.answer,
+                    isCorrect: qa.isCorrect
+                }))
+            });
 
             await cacheService.delete(`dashboard:user:${userId}`);
 

@@ -3086,63 +3086,112 @@ Réponds UNIQUEMENT avec le JSON valide.
     // Tâche 1.1 & 2.4: Prompts avec exemples concrets et critères détaillés
     if (taskType === 'essay') {
       taskInstructions = `
-      TYPE DE QUESTION : Expression écrite (essay) - Tâche 2.4: Prompt dédié avec critères détaillés
+      TYPE DE QUESTION : Expression écrite (essay) - Évaluation selon la GRILLE TCF CANADA 2026 OFFICIELLE
       
-      GRILLE D'ÉVALUATION (Total: 10 points) :
+      SYSTÈME DE NOTATION TCF CANADA 2026 (Total: 10 points / 20 points TCF → converti en /10) :
       
-      1. STRUCTURE (0-3 points) :
-         - 3 points : Introduction claire présentant le sujet, développement organisé en 2-3 paragraphes avec arguments cohérents, conclusion pertinente qui synthétise les idées
-         - 2 points : Structure présente mais incomplète (ex: pas d'introduction distincte, ou conclusion manquante)
-         - 1 point : Structure minimale (texte organisé mais sans parties distinctes)
-         - 0 point : Pas de structure identifiable, texte désorganisé
+      GRILLE ANALYTIQUE À 6 CRITÈRES PONDÉRÉS (nouvelle grille 2026) :
       
-      2. GRAMMAIRE (0-3 points) :
-         - 3 points : Accords corrects (sujet-verbe, adjectifs, participes passés), conjugaisons appropriées, syntaxe claire
-         - 2 points : Quelques erreurs d'accord ou de conjugaison mais compréhensible
-         - 1 point : Nombreuses erreurs grammaticales qui nuisent à la compréhension
-         - 0 point : Erreurs grammaticales majeures rendant le texte difficile à comprendre
+         A. COHÉRENCE ET COHESION (22% = 0-2.2 points sur 10) :
+            - Structure logique : introduction avec thèse, développement organisé, conclusion synthétique
+            - Connecteurs logiques VARIÉS (minimum 8-10 différents : d'abord, ensuite, en outre, néanmoins, par conséquent, c'est pourquoi, en définitive...)
+            - Pas de répétition abusive du même connecteur
+            - 2.2 pts : Flux parfait, transitions naturelles
+            - 1.5 pt : Structure présente mais connecteurs limités ou répétitifs
+            - 0.8 pt : Structure identifiable mais chaotique, manque de liens logiques
+            - 0 pt : Aucune cohérence entre les idées
       
-      3. VOCABULAIRE (0-2 points) :
-         - 2 points : Vocabulaire riche et varié, expressions appropriées au niveau
-         - 1 point : Vocabulaire correct mais limité, répétitions
-         - 0 point : Vocabulaire insuffisant, mots inappropriés
+         B. RICHESSE DE LA LANGUE (20% = 0-2.0 points sur 10) :
+            - Vocabulaire varié et précis, évite les répétitions
+            - Expressions idiomatiques et tournures élégantes
+            - Champs lexicaux riches (synonymes, nuances)
+            - 2.0 pts : Vocabulaire sophistiqué, expressions variées, registre soutenu
+            - 1.3 pt : Vocabulaire correct mais quelques répétitions
+            - 0.6 pt : Vocabulaire limité, répétitions fréquentes (ex: "très" utilisé 5+ fois)
+            - 0 pt : Vocabulaire pauvre, inapproprié
       
-      4. CONTENU (0-2 points) :
-         - 2 points : Contenu pertinent qui répond complètement à la question, idées cohérentes et développées
-         - 1 point : Contenu partiellement pertinent, certaines idées manquantes
-         - 0 point : Contenu non pertinent ou ne répondant pas à la question
+         C. SYNTAXE ET GRAMMAIRE (18% = 0-1.8 points sur 10) :
+            - Accords corrects (sujet-verbe, adjectifs, participes passés avec être/avoir)
+            - Conjugaisons précises (temps adaptés : présent, passé composé, imparfait, futur, conditionnel)
+            - Constructions syntaxiques variées (phrases complexes, subordonnées)
+            - 1.8 pts : Syntaxe fluide, constructions complexes réussies, 0-2 fautes d'accord
+            - 1.2 pt : Quelques erreurs d'accord (3-5 fautes) mais compréhensible
+            - 0.6 pt : Nombreuses fautes syntaxiques (6+ fautes) affectant la clarté
+            - 0 pt : Phrases incompréhensibles, syntaxe chaotique
       
-      IMPORTANT : Pour chaque critère, identifiez :
-      - Les points forts (ce qui est bien fait)
-      - Les points à améliorer (erreurs ou manques spécifiques)
-      - Un conseil pratique pour progresser
+         D. ORTHOGRAPHE (12% = 0-1.2 points sur 10) - Attention : moins important qu'avant :
+            - Orthographe d'usage (accents, cédilles)
+            - Orthographe grammaticale (accords, pluriels)
+            - 1.2 pts : Orthographe quasi-parfaite (1-2 fautes max)
+            - 0.8 pt : Quelques fautes (3-5) mais ne nuisent pas à la compréhension
+            - 0.4 pt : Fautes nombreuses (6-10) dont confusions a/à, et/est, ces/ses
+            - 0 pt : Fautes majeures rendant le texte illisible (10+ fautes)
+            - IMPORTANT : Une faute sur "a/à" ou "ces/ses" = grave (change le sens)
+            - Une faute d'accent sur "où" = moins grave
+      
+         E. PERTINENCE ARGUMENTATIVE (8% = 0-0.8 points sur 10) - NOUVEAU CRITÈRE 2026 :
+            - Arguments reflétant les valeurs canadiennes : pragmatisme, nuance, équilibre, multiculturalisme
+            - Pas d'arguments radicaux ou manichéens
+            - Montrer la nuance : reconnaître les avantages ET les inconvénients
+            - 0.8 pt : Arguments nuancés, équilibrés, avec compréhension des enjeux multiples
+            - 0.5 pt : Arguments corrects mais manquant de nuance ou unilatéraux
+            - 0.2 pt : Arguments faibles, superficiels ou dogmatiques
+            - 0 pt : Arguments hors sujet ou absents
+            - Exemple FAIBLE : "Le télétravail est mauvais car les gens deviennent paresseux"
+            - Exemple FORT : "Si le télétravail présente des défis de cohésion d'équipe, il offre aussi une flexibilité précieuse pour les parents, contribuant ainsi à une main-d'œuvre plus inclusive"
+      
+         F. RÉALISATION DE LA TÂCHE (20% = 0-2.0 points sur 10) :
+            - Réponse complète à toutes les consignes
+            - Respect du format demandé (article, lettre, essai)
+            - Longueur appropriée (ni trop courte, ni trop longue)
+            - 2.0 pts : Tâche parfaitement accomplie, toutes consignes respectées
+            - 1.3 pt : Tâche réalisée mais quelques consignes partiellement respectées
+            - 0.6 pt : Tâche partiellement réalisée, consignes importantes ignorées
+            - 0 pt : Tâche non réalisée ou format totalement faux
+      
+      TOTAL MAXIMUM : 10 points (correspond à 20/20 TCF)
+      
+      STRATÉGIE TCF 2026 : Priorisez COHÉRENCE + RICHESSE avant ORTHOGRAPHE :
+      - Ne perdez pas 8-10 min à vérifier l'orthographe (seulement 12%)
+      - Investissez ce temps dans les CONNECTEURS LOGIQUES (22%) et ARGUMENTS NUANCÉS (8%)
+      
+      IMPORTANT : Évaluez comme un examinateur TCF CANADA 2026 :
+      - Comptez les connecteurs logiques (minimum 8-10 différents requis pour max)
+      - Vérifiez la NUANCE des arguments (pas de "c'est bon" ou "c'est mauvais" sans nuances)
+      - Identifiez les fautes d'orthographe mais ne les sur-pénalisez pas (seulement 12%)
+      - Pour chaque critère, citez des exemples PRECIS du texte de l'étudiant
+      - Donnez des conseils ACTIONNABLES pour chaque critère faible
       `;
 
       examples = `
-      EXEMPLES DE FEEDBACK :
+      EXEMPLES DE FEEDBACK (Grille TCF Canada 2026 officielle) :
 
       Exemple 1 - Réponse vide/non tentée :
       {
         "score": 0,
-        "feedback": "Vous n'avez pas fourni de réponse. Pour une expression écrite réussie, structurez votre texte en trois parties : une introduction qui présente le sujet, un développement avec 2-3 arguments organisés, et une conclusion qui synthétise vos idées. Utilisez des connecteurs logiques (d'abord, ensuite, enfin, par conséquent) pour lier vos idées.",
-        "advice": "Commencez par lire attentivement la question et le passage. Identifiez les mots-clés et structurez votre réponse avant d'écrire. Prévoyez 5 minutes pour planifier, 15 minutes pour rédiger, et 5 minutes pour relire et corriger."
+        "feedback": "Vous n'avez pas fourni de réponse. Pour réussir l'expression écrite TCF Canada, structurez votre texte en : 1) Introduction avec accroche + thèse claire, 2) Développement avec 2-3 arguments NUANCÉS (montrez les deux côtés), 3) Conclusion synthétique. Utilisez minimum 8-10 connecteurs logiques DIFFÉRENTS (d'abord, en outre, néanmoins, par conséquent, en définitive...).",
+        "advice": "Planifiez 5 minutes : listez vos arguments avec leurs limites (nuances). Prévoyez 15 min pour rédiger, 3-4 min max pour relire l'orthographe (ce n'est plus la priorité en 2026 !). Priorisez la richesse du vocabulaire et la variété des connecteurs."
       }
 
-      Exemple 2 - Réponse incorrecte/incomplète :
+      Exemple 2 - Réponse faible selon grille TCF 2026 (2.1/10) :
       {
-        "score": 3.5,
-        "feedback": "Votre réponse montre une compréhension partielle du sujet. Points positifs : vous avez tenté de répondre. Points à améliorer : la structure manque de clarté (pas d'introduction distincte), plusieurs erreurs grammaticales (accords, conjugaisons), vocabulaire limité, et le contenu ne répond pas complètement à la question posée. Pour progresser, travaillez sur la structure en trois parties et révisez les règles d'accord.",
-        "advice": "Structurez toujours votre texte : 1) Introduction (1-2 phrases présentant le sujet), 2) Développement (2-3 paragraphes avec arguments), 3) Conclusion (synthèse). Relisez-vous pour corriger les accords sujet-verbe et les accords dans le groupe nominal."
+        "score": 2.1,
+        "feedback": "Note : 2.1/10 selon grille TCF Canada 2026\n\nA. COHÉRENCE/COHESION (0.5/2.2) : Structure identifiable mais chaotique. Vous utilisez 'mais' 4 fois et 'donc' 3 fois → manque de variété. Manque de transitions fluides entre les paragraphes.\n\nB. RICHESSE DE LA LANGUE (0.4/2.0) : Vocabulaire très limité. Vous répétez 'très' 6 fois, 'bien' 4 fois. Pas d'expressions idiomatiques. Exemple du texte : 'c'est très bien' → pourrait devenir 'c'est particulièrement pertinent' ou 'c'est fortement recommandé'.\n\nC. SYNTAXE/GRAMMAIRE (0.4/1.8) : 7 fautes d'accord comptées : 'les personnes travaille' (→ travaillent), 'une situation difficiles' (→ difficile). Conjugaisons globalement correctes.\n\nD. ORTHOGRAPHE (0.3/1.2) : 8 fautes dont : 'anodine' (→ anodin), 'ces situations' au lieu de 'ses situations' (confusion grave ces/ses qui change le sens).\n\nE. PERTINENCE ARGUMENTATIVE (0.2/0.8) : Arguments trop radicaux et unilatéraux. Exemple du texte : 'le télétravail est négatif' → manque de nuance. Un argument TCF 2026 doit montrer les DEUX côtés.\n\nF. RÉALISATION DE LA TÂCHE (0.3/2.0) : Tâche partiellement réalisée. Format lettre respecté mais développement insuffisant (120 mots pour 150-180 requis).",
+        "advice": "1) COHÉRENCE : Créez une liste de 15 connecteurs et utilisez-en 10 différents (d'abord, ensuite, par ailleurs, cependant, néanmoins, ainsi, conséquemment, en définitive...) 2) RICHESSE : Remplacez chaque 'très' par un synonyme (particulièrement, fortement, remarquablement) 3) ARGUMENTATION : Reformulez chaque argument avec 'Certes... mais...' ou 'Si... alors...' pour montrer la nuance."
       }
 
-      Exemple 3 - Réponse correcte :
+      Exemple 3 - Bonne réponse selon grille TCF 2026 (7.8/10) :
       {
-        "score": 8.5,
-        "feedback": "Excellente réponse !\n\nSTRUCTURE (3/3) : Points forts : introduction claire présentant le sujet, développement bien organisé en 2 paragraphes avec arguments cohérents, conclusion pertinente. Excellent travail !\n\nGRAMMAIRE (2.5/3) : Points forts : accords généralement corrects, conjugaisons appropriées. Points à améliorer : une petite erreur d'accord dans le deuxième paragraphe. Conseil : Relisez-vous une dernière fois pour attraper ces petites erreurs.\n\nVOCABULAIRE (2/2) : Points forts : vocabulaire varié et approprié, bonnes expressions. Excellent !\n\nCONTENU (1/2) : Points forts : contenu pertinent qui répond à la question. Points à améliorer : vous pourriez développer davantage certains arguments. Conseil : Pour aller plus loin, approfondissez vos arguments avec des exemples concrets.",
-        "advice": "Points clés que vous avez bien traités : [résumé des points abordés]. Continuez à pratiquer en variant vos structures syntaxiques. Enrichissez votre vocabulaire avec des expressions idiomatiques et des connecteurs plus sophistiqués (en outre, par ailleurs, néanmoins)."
+        "score": 7.8,
+        "feedback": "Note : 7.8/10 selon grille TCF Canada 2026\n\nA. COHÉRENCE/COHESION (1.9/2.2) - Excellent ! 12 connecteurs différents utilisés : 'd'abord', 'en outre', 'toutefois', 'par conséquent', 'c'est pourquoi', 'néanmoins', 'dans cette perspective', 'ainsi', 'en définitive'... Transitions fluides entre tous les paragraphes.\n\nB. RICHESSE DE LA LANGUE (1.6/2.0) - Très bon. Vocabulaire varié : 'pragmatique', 'nuancée', 'inclusive', 'flexibilité', 'cohésion'. Quelques répétitions mineures : 'important' utilisé 3 fois → variez avec 'crucial', 'déterminant', 'essentiel'.\n\nC. SYNTAXE/GRAMMAIRE (1.5/1.8) - Bon niveau. 2-3 fautes mineures d'accord. Constructions syntaxiques variées réussies : 'Si... alors...', 'Bien que...', 'Ce qui implique que...'\n\nD. ORTHOGRAPHE (0.9/1.2) - Correct. 3-4 fautes d'accent sans gravité. Pas de confusions graves a/à ou ces/ses.\n\nE. PERTINENCE ARGUMENTATIVE (0.7/0.8) - Excellente nuance ! Exemple : 'Certes, le télétravail peut fragiliser la cohésion d'équipe, notamment pour les nouveaux employés; toutefois, il offre une flexibilité précieuse contribuant à une main-d'œuvre plus inclusive.' → Parfait équilibre des arguments.\n\nF. RÉALISATION DE LA TÂCHE (1.8/2.0) - Tâche très bien réalisée. Format lettre respecté, longueur idéale (165 mots), toutes consignes traitées.",
+        "advice": "Excellent travail ! Pour atteindre 9+/10 : 1) Éliminez les 3-4 dernières fautes d'orthographe (revoyez les accents). 2) Variez les 3 répétitions de 'important'. 3) Ajoutez une expression idiomatique (ex: 'à double tranchant', 'le meilleur des deux mondes'). 4) Développez un argument avec un exemple concret canadien (multiculturalisme, équité)."
       }
       `;
     } else if (taskType === 'fill-in-the-blank') {
+      // Use the already-calculated answer check to determine which example to show
+      const isAnswerCorrect = answerCheck?.isCorrect || false;
+      const contextExample = extractContextFromPassage(passage, correctAnswer);
+
       taskInstructions = `
       TYPE DE QUESTION : Complétion de mots (fill-in-the-blank)
       - Évaluez si la réponse correspond exactement au mot ou à l'expression attendue du passage
@@ -3151,31 +3200,35 @@ Réponds UNIQUEMENT avec le JSON valide.
       - TOUJOURS fournir la réponse correcte dans le feedback si la réponse est incorrecte ou vide
       `;
 
-      const contextExample = extractContextFromPassage(passage, correctAnswer);
-      examples = `
-      EXEMPLES DE FEEDBACK :
-
-      Exemple 1 - Réponse vide/non tentée :
-      {
-        "score": 0,
-        "feedback": "Vous n'avez pas fourni de réponse. La réponse attendue est "${correctAnswer}". ${contextExample ? `Contexte du passage : "${contextExample}". ` : ''}Ce mot/expression est essentiel pour comprendre le sens de la phrase. Relisez attentivement le passage pour identifier le mot manquant.",
-        "advice": "Pour les questions de complétion, lisez d'abord la phrase complète pour comprendre le contexte. Identifiez la nature du mot manquant (nom, verbe, adjectif) et cherchez dans le passage le mot qui correspond grammaticalement et sémantiquement."
+      // Dynamic examples based on actual answer check result
+      if (isAnswerCorrect) {
+        examples = `
+        EXEMPLE - Réponse CORRECTE (votre cas actuel) :
+        {
+          "score": 10,
+          "feedback": "Excellente réponse ! Vous avez correctement identifié \"${correctAnswer}\" dans le passage. ${contextExample ? `Le contexte "${contextExample}" confirme que ce mot est approprié. ` : ''}Vous avez bien compris le sens de la phrase.",
+          "advice": "Continuez à pratiquer la lecture attentive des passages. Identifiez les indices contextuels (articles, prépositions, accords) qui vous aident à trouver le mot correct."
+        }
+        `;
+      } else if (isNotAttempted || isEmpty) {
+        examples = `
+        EXEMPLE - Réponse vide/non tentée (votre cas actuel) :
+        {
+          "score": 0,
+          "feedback": "Vous n'avez pas fourni de réponse. La réponse attendue est \"${correctAnswer}\". ${contextExample ? `Contexte du passage : "${contextExample}". ` : ''}Ce mot/expression est essentiel pour comprendre le sens de la phrase. Relisez attentivement le passage pour identifier le mot manquant.",
+          "advice": "Pour les questions de complétion, lisez d'abord la phrase complète pour comprendre le contexte. Identifiez la nature du mot manquant (nom, verbe, adjectif) et cherchez dans le passage le mot qui correspond grammaticalement et sémantiquement."
+        }
+        `;
+      } else {
+        examples = `
+        EXEMPLE - Réponse incorrecte (votre cas actuel) :
+        {
+          "score": 0,
+          "feedback": "Votre réponse \"${studentAnswer}\" est incorrecte. La réponse correcte attendue est \"${correctAnswer}\". ${contextExample ? `Dans le passage, on trouve : "${contextExample}". ` : ''}Le mot \"${correctAnswer}\" s'intègre parfaitement dans le contexte de la phrase. Vérifiez l'orthographe et le sens du mot dans le passage.",
+          "advice": "Relisez la phrase complète avec votre réponse pour vérifier si elle a du sens. Comparez avec le passage original. Attention à l'orthographe exacte du mot, y compris les accents et les majuscules."
+        }
+        `;
       }
-
-      Exemple 2 - Réponse incorrecte :
-      {
-        "score": 0,
-        "feedback": "Votre réponse "${studentAnswer}" est incorrecte. La réponse correcte attendue est "${correctAnswer}". ${contextExample ? `Dans le passage, on trouve : "${contextExample}". ` : ''}Le mot "${correctAnswer}" s'intègre parfaitement dans le contexte de la phrase. Vérifiez l'orthographe et le sens du mot dans le passage.",
-        "advice": "Relisez la phrase complète avec votre réponse pour vérifier si elle a du sens. Comparez avec le passage original. Attention à l'orthographe exacte du mot, y compris les accents et les majuscules."
-      }
-
-      Exemple 3 - Réponse correcte :
-      {
-        "score": 10,
-        "feedback": "Excellente réponse ! Vous avez correctement identifié "${correctAnswer}" dans le passage. ${contextExample ? `Le contexte "${contextExample}" confirme que ce mot est approprié. ` : ''}Vous avez bien compris le sens de la phrase.",
-        "advice": "Continuez à pratiquer la lecture attentive des passages. Identifiez les indices contextuels (articles, prépositions, accords) qui vous aident à trouver le mot correct."
-      }
-      `;
     } else if (taskType === 'oral') {
       taskInstructions = `
       TYPE DE QUESTION : Expression orale (oral)
@@ -3213,9 +3266,17 @@ Réponds UNIQUEMENT avec le JSON valide.
       - Extrayez le contexte du passage si disponible pour expliquer pourquoi cette réponse est correcte
       ` : ''}
       ${taskType === 'essay' ? `
-      - Évaluez selon les 4 critères (structure, grammaire, vocabulaire, contenu)
-      - Fournissez des conseils concrets et actionnables
-      - Mentionnez toujours la structure attendue (introduction, développement, conclusion)
+      - SYSTÈME DE NOTATION OBLIGATOIRE : Grille TCF CANADA 2026 à 6 critères :
+        • A. Cohérence/Cohesion (22% = 0-2.2 pts) : comptez les connecteurs logiques (min 8-10 différents)
+        • B. Richesse de la langue (20% = 0-2.0 pts) : vocabulaire varié, pas de répétitions
+        • C. Syntaxe/Grammaire (18% = 0-1.8 pts) : accords, conjugaisons, constructions complexes
+        • D. Orthographe (12% = 0-1.2 pts) : fautes d'usage et grammaticales (moins important qu'avant !)
+        • E. Pertinence argumentative (8% = 0-0.8 pts) : NUANCE obligatoire, arguments équilibrés
+        • F. Réalisation de la tâche (20% = 0-2.0 pts) : consignes respectées, format adéquat
+      - TOTAL : 10 points maximum (converti depuis échelle TCF 0-20)
+      - Priorité TCF 2026 : Cohérence > Richesse > Grammaire > Orthographe
+      - Détaillez la note POUR CHAQUE CRITÈRE (A-F) avec exemples précis du texte
+      - Conseils actionnables pour chaque critère faible
       ` : ''}
       
       Fournissez un JSON valide avec :
@@ -3301,20 +3362,24 @@ Réponds UNIQUEMENT avec le JSON valide.
           }
         }
 
-        // Validate score matches feedback quality
+        // Validate score matches feedback quality (nouveau système 1+9)
         if (isNotAttempted || isEmpty) {
           score = 0;
         } else if (score === null) {
-          score = isIncorrect ? 3 : 7;
+          // Nouveau système : 1 point de base pour tentative + points qualité
+          // Si incorrect selon isAnswerAcceptable, donner 1 point (tentative seule)
+          // Si correct, laisser l'AI décider (minimum 1 pour tentative)
+          score = isIncorrect ? 1 : null; // null = laisser l'AI décider
         }
       }
 
       // Tâche 1.2 & 2.2: Fallback structuré si feedback trop générique
       if (feedback.length < 50 || feedback.includes('revoyez cette réponse') || feedback.includes('recommandation')) {
         if (taskType === 'essay') {
-          feedback = `Votre réponse ${isNotAttempted ? 'n\'a pas été fournie' : isEmpty ? 'est vide' : 'nécessite des améliorations'}.\n\nStructure attendue : Introduction (1-2 phrases présentant le sujet), Développement (2-3 paragraphes avec arguments détaillés), Conclusion (synthèse des idées principales).\n\nUtilisez des connecteurs logiques (d'abord, ensuite, enfin, par conséquent, cependant) pour lier vos idées.`;
-          advice = 'Planifiez votre réponse avant d\'écrire. Identifiez les mots-clés de la question et structurez vos idées. Relisez-vous pour corriger les erreurs grammaticales.';
-          if (score === null) score = isNotAttempted || isEmpty ? 0 : 3;
+          feedback = `Votre réponse ${isNotAttempted ? 'n\'a pas été fournie' : isEmpty ? 'est vide' : 'nécessite des améliorations selon la grille TCF Canada 2026'}.\n\nGrille TCF 2026 (6 critères) :\nA. Cohérence/Cohesion (22%) : Introduction + thèse, 8-10 connecteurs DIFFÉRENTS, transitions fluides\nB. Richesse de la langue (20%) : Vocabulaire varié, pas de répétitions, expressions idiomatiques\nC. Syntaxe/Grammaire (18%) : Accords corrects, conjugaisons précises, phrases complexes\nD. Orthographe (12%) : Fautes d'usage/grammaticales (moins pénalisé qu'avant)\nE. Pertinence argumentative (8%) : Arguments NUANCÉS (pas radicaux), montrez les deux côtés\nF. Réalisation de la tâche (20%) : Consignes respectées, format adéquat\n\nPriorité 2026 : Cohérence > Richesse > Grammaire > Orthographe`;
+          advice = 'Planifiez 5 min : listez 10 connecteurs différents à utiliser. Rédigez 15 min avec des arguments nuancés (Certes... mais...). Relisez 3-4 min max (orthographe n\'est plus prioritaire). Investissez le temps économisé dans les connecteurs et la nuance des arguments.';
+          // Pas de score minimum automatique - laisser l'AI évaluer selon la grille 2026
+          if (score === null) score = isNotAttempted || isEmpty ? 0 : 2.5; // 2.5/10 = évaluation neutre de base
         } else if (taskType === 'fill-in-the-blank') {
           const context = extractContextFromPassage(passage, correctAnswer);
           feedback = `La réponse attendue est : "${correctAnswer}".${context ? ` Contexte du passage : "${context}".` : ''} ${isNotAttempted ? 'Vous n\'avez pas fourni de réponse.' : isEmpty ? 'Votre réponse est vide.' : `Votre réponse "${studentAnswer}" est incorrecte.`}`;
@@ -3334,13 +3399,14 @@ Réponds UNIQUEMENT avec le JSON valide.
       // Tâche 1.2 & 2.2: Fallback structuré
       if (taskType === 'essay') {
         const fallbackFeedback = isNotAttempted || isEmpty
-          ? `Vous n'avez pas fourni de réponse. Pour une expression écrite réussie, structurez votre texte en trois parties : introduction (présentation du sujet), développement (2-3 arguments organisés), conclusion (synthèse). Utilisez des connecteurs logiques pour lier vos idées.`
-          : `Votre réponse nécessite des améliorations. Structurez votre texte en introduction, développement et conclusion. Travaillez sur la grammaire, enrichissez votre vocabulaire et assurez-vous que le contenu répond à la question posée.`;
+          ? `Vous n'avez pas fourni de réponse. Grille TCF Canada 2026 : Structurez votre texte avec 1) Introduction + thèse, 2) Développement avec 8-10 connecteurs DIFFÉRENTS et arguments NUANCÉS (montrez les deux côtés), 3) Conclusion synthétique. Priorité : Cohérence (22%) > Richesse vocabulaire (20%) > Grammaire (18%) > Orthographe (12%).`
+          : `Votre réponse nécessite des améliorations selon la grille TCF Canada 2026. Points clés : A) Utilisez minimum 8-10 connecteurs logiques DIFFÉRENTS (d'abord, en outre, néanmoins, par conséquent...), B) Arguments NUANCÉS (pas radicaux, montrez les deux côtés), C) Vocabulaire varié sans répétitions, D) Orthographe moins prioritaire qu'avant (seulement 12%).`;
 
         return JSON.stringify({
-          score: isNotAttempted || isEmpty ? 0 : 3,
+          // TCF 2026 : évaluation selon grille analytique 6 critères
+          score: isNotAttempted || isEmpty ? 0 : 3.0, // 3/10 = tentative faible mais présente
           feedback: fallbackFeedback,
-          advice: 'Planifiez votre réponse avant d\'écrire. Identifiez les mots-clés et structurez vos idées. Relisez-vous pour corriger les erreurs.'
+          advice: 'Planifiez 5 min : listez 10 connecteurs différents. Rédigez 15 min avec structure claire et arguments nuancés. Relisez 3-4 min max. Investissez le temps économisé sur l\'orthographe dans les connecteurs et la nuance.'
         });
       } else if (taskType === 'fill-in-the-blank') {
         const context = extractContextFromPassage(passage, correctAnswer);

@@ -2,82 +2,107 @@ import { prisma } from '@/lib/prisma'
 import { logger } from '@shared/utils/logger'
 
 export class AchievementService {
-  // Get recent achievements for user
-  static async getRecentAchievements(userId: string) {
+  // Get all achievements for user (with locked/unlocked status)
+  static async getAllAchievements(userId: string) {
     try {
-      const recentAchievements = await prisma.userAchievement.findMany({
+      // Get all achievement templates
+      const allAchievements = await prisma.achievement.findMany({
+        where: { isActive: true },
+        orderBy: { points: 'asc' }
+      });
+
+      // Get user's unlocked achievements
+      const userAchievements = await prisma.userAchievement.findMany({
         where: {
           userId: userId,
-          isUnlocked: true, // Only get unlocked achievements
-          unlockedAt: { not: null } // Ensure unlockedAt is not null for ordering
-        },
-        include: {
-          achievement: true
-        },
-        orderBy: {
-          unlockedAt: 'desc'
-        },
-        take: 5
-      })
+          isUnlocked: true
+        }
+      });
 
-      // Return empty array if no achievements found (not an error)
-      if (!recentAchievements || recentAchievements.length === 0) {
-        return []
-      }
+      // Create a map of unlocked achievement IDs
+      const unlockedMap = new Map(
+        userAchievements.map(ua => [ua.achievementId, ua])
+      );
 
-      return recentAchievements.map(ua => ({
-        id: ua.id,
-        title: ua.achievement.name,
-        description: ua.achievement.description,
-        icon: ua.achievement.icon,
-        category: ua.achievement.category,
-        points: ua.achievement.points,
-        earnedAt: ua.unlockedAt,
-        progress: ua.progress,
-        isCompleted: ua.isUnlocked
-      }))
-    } catch (error: any) {
-      // If database connection error, return empty array instead of throwing
-      if (error?.code === 'P1001' || error?.message?.includes('Can\'t reach database')) {
-        logger.warn('Database connection error, returning empty achievements array:', error.message)
-        return []
-      }
-      logger.error('Error getting recent achievements:', error)
-      // Return empty array on any error to prevent 500 errors
-      return []
+      // Merge all achievements with their status
+      return allAchievements.map(achievement => {
+        const userAch = unlockedMap.get(achievement.id);
+        return {
+          id: achievement.id,
+          title: achievement.name,
+          description: achievement.description,
+          icon: achievement.icon,
+          category: achievement.category,
+          points: achievement.points,
+          earnedAt: userAch?.unlockedAt || null,
+          progress: userAch?.progress || 0,
+          isCompleted: !!userAch,
+          isLocked: !userAch,
+          requirements: achievement.requirements
+        };
+      });
+    } catch (error) {
+      logger.error('Error getting all achievements:', error);
+      throw error;
     }
   }
 
-  // Get all achievements for user
-  static async getAllAchievements(userId: string) {
+  // Get recent achievements (both locked and unlocked for display)
+  static async getRecentAchievements(userId: string) {
     try {
+      // Get ALL achievements (active ones) to show the user what they can unlock
+      const allAchievements = await prisma.achievement.findMany({
+        where: { isActive: true },
+        orderBy: { points: 'asc' }
+      });
+
+      // Get user's unlocked achievements
       const userAchievements = await prisma.userAchievement.findMany({
         where: {
-          userId: userId
-        },
-        include: {
-          achievement: true
-        },
-        orderBy: [
-          { isUnlocked: 'desc' }, // Unlocked first
-          { unlockedAt: 'desc' } // Then by unlock date
-        ]
-      })
+          userId: userId,
+          isUnlocked: true
+        }
+      });
 
-      return userAchievements.map(ua => ({
-        id: ua.id,
-        title: ua.achievement.name,
-        description: ua.achievement.description,
-        icon: ua.achievement.icon,
-        category: ua.achievement.category,
-        points: ua.achievement.points,
-        earnedAt: ua.unlockedAt,
-        progress: ua.progress,
-        isCompleted: ua.isUnlocked
-      }))
-    } catch (error) {
-      logger.error('Error getting all achievements:', error)
-      throw error
+      // Create a map of unlocked achievement IDs
+      const unlockedMap = new Map(
+        userAchievements.map(ua => [ua.achievementId, ua])
+      );
+
+      // Return up to 6 achievements (mix of unlocked first, then locked to show progress)
+      const achievements = allAchievements.map(achievement => {
+        const userAch = unlockedMap.get(achievement.id);
+        return {
+          id: achievement.id,
+          title: achievement.name,
+          description: achievement.description,
+          icon: achievement.icon,
+          category: achievement.category,
+          points: achievement.points,
+          earnedAt: userAch?.unlockedAt || null,
+          progress: userAch?.progress || 0,
+          isCompleted: !!userAch,
+          isLocked: !userAch
+        };
+      });
+
+      // Sort: unlocked first (by date), then locked
+      return achievements.sort((a, b) => {
+        if (a.isCompleted && !b.isCompleted) return -1;
+        if (!a.isCompleted && b.isCompleted) return 1;
+        if (a.isCompleted && b.isCompleted) {
+          return new Date(b.earnedAt || 0).getTime() - new Date(a.earnedAt || 0).getTime();
+        }
+        return 0;
+      }).slice(0, 6);
+    } catch (error: any) {
+      // If database connection error, return empty array instead of throwing
+      if (error?.code === 'P1001' || error?.message?.includes('Can\'t reach database')) {
+        logger.warn('Database connection error, returning empty achievements array:', error.message);
+        return [];
+      }
+      logger.error('Error getting recent achievements:', error);
+      return [];
     }
   }
 
