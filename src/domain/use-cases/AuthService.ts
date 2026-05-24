@@ -9,6 +9,7 @@ import TwilioService from '@domain/use-cases/TwilioService';
 import { cacheService } from '@domain/use-cases/CacheService';
 import { SessionService, DeviceInfo } from '@domain/use-cases/SessionService';
 import { getAuthError, detectLang } from '@shared/utils/authErrors';
+import { ServiceUnavailableError } from '@shared/utils/errors';
 
 // Initialize Firebase Admin SDK
 if (!admin.apps.length) {
@@ -449,8 +450,15 @@ export class AuthService {
 
       return tokens;
     } catch (error: any) {
-      logger.error('Token refresh failed', { error: error.message });
-      throw new AuthenticationError('Invalid refresh token');
+      // Re-throw auth errors as-is (invalid/expired token, suspended account)
+      if (error instanceof AuthenticationError) {
+        logger.error('Token refresh auth failure', { error: error.message });
+        throw error;
+      }
+      // All other errors (Prisma/DB timeout, Redis failure, network) are infrastructure errors.
+      // Return 503 so the frontend knows NOT to log the user out.
+      logger.error('Token refresh infrastructure failure', { error: error.message });
+      throw new ServiceUnavailableError('Token refresh temporarily unavailable');
     }
   }
 

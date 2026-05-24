@@ -261,9 +261,9 @@ router.post('/', authenticate, async (req: Request, res: Response, next: NextFun
       'INFO',
       {
         messageId: message.id,
-        senderId: senderId,
         actionUrl: `/messages/${message.id}`
-      }
+      },
+      senderId
     );
 
     // Broadcast message via Pusher for real-time delivery
@@ -720,10 +720,10 @@ router.post('/:id/reply', authenticate, async (req: Request, res: Response, next
       'INFO',
       {
         messageId: reply.id,
-        senderId: senderId,
         actionUrl: `/messages/${originalMessage.parentId || id}`,
         isReply: true
-      }
+      },
+      senderId
     );
 
     res.json({
@@ -1210,9 +1210,9 @@ router.post('/upload', authenticate, async (req: Request, res: Response, next: N
         'INFO',
         {
           messageId: message.id,
-          senderId: senderId,
           actionUrl: `/messages/${message.id}`
-        }
+        },
+        senderId
       );
       
       // Broadcast via Pusher

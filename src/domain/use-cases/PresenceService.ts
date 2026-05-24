@@ -1,4 +1,4 @@
-import { pusherService } from './PusherService';
+import { pusherService, pusher } from './PusherService';
 import { redisPubClient } from '@config/redis';
 import { logger } from '@shared/utils/logger';
 
@@ -39,8 +39,8 @@ export class PresenceService {
         
         await pipeline.exec();
 
-        // Send real-time update via Pusher
-        await this.sendPresenceUpdate(userId, true);
+        // Send real-time update via Pusher - fire and forget, do not block heartbeat
+        this.sendPresenceUpdate(userId, true).catch(() => {});
         
         logger.debug(`Heartbeat processed for user ${userId}, status: ${status}`);
       }
@@ -204,13 +204,111 @@ export class PresenceService {
   /**
    * Send presence update via Pusher for real-time frontend updates
    */
-  async sendPresenceUpdate(userId: string, isOnline: boolean): Promise<void> {
+  private async sendPresenceUpdate(userId: string, isOnline: boolean): Promise<void> {
     try {
-      await pusherService.sendPresenceUpdate(userId, isOnline);
+      await pusher.trigger('presence-channel', 'user-status', {
+        user_id: userId,
+        is_online: isOnline,
+        timestamp: new Date().toISOString()
+      });
     } catch (error) {
-      // Don't fail if Pusher is unavailable - presence is optional
-      logger.warn('Pusher unavailable for presence update:', error);
+      logger.error('Failed to send presence update:', error);
     }
+  }
+
+  /**
+   * Track user watching a specific course (for live viewer count)
+   */
+  async courseHeartbeat(userId: string, courseId: string): Promise<void> {
+    try {
+      if (redisPubClient && redisPubClient.status === 'ready') {
+        const coursePresenceKey = `course:presence:${courseId}`;
+        const userCourseKey = `user:course:${userId}`;
+
+        const pipeline = redisPubClient.pipeline();
+
+        // Add user to course presence set with timestamp score
+        pipeline.zadd(coursePresenceKey, Date.now(), userId);
+        // Set 2-minute TTL for this user's presence in this course
+        pipeline.expire(coursePresenceKey, 120);
+
+        // Track which course this user is watching (for cleanup)
+        pipeline.setex(userCourseKey, 120, courseId);
+
+        await pipeline.exec();
+
+        logger.debug(`Course heartbeat: user ${userId} watching course ${courseId}`);
+      }
+    } catch (error) {
+      logger.error('Course heartbeat failed:', error);
+    }
+  }
+
+  /**
+   * Remove user from course presence
+   */
+  async leaveCourse(userId: string, courseId: string): Promise<void> {
+    try {
+      if (redisPubClient && redisPubClient.status === 'ready') {
+        const coursePresenceKey = `course:presence:${courseId}`;
+        await redisPubClient.zrem(coursePresenceKey, userId);
+        logger.debug(`User ${userId} left course ${courseId}`);
+      }
+    } catch (error) {
+      logger.error('Leave course failed:', error);
+    }
+  }
+
+  /**
+   * Get live viewer count for a course (users who sent heartbeat in last 2 minutes)
+   */
+  async getCourseLiveViewers(courseId: string): Promise<number> {
+    try {
+      if (redisPubClient && redisPubClient.status === 'ready') {
+        const coursePresenceKey = `course:presence:${courseId}`;
+        // Count users with heartbeat in last 2 minutes (120 seconds = 120000 ms)
+        const twoMinutesAgo = Date.now() - 120000;
+        const count = await redisPubClient.zcount(coursePresenceKey, twoMinutesAgo, '+inf');
+        return count || 0;
+      }
+      return 0;
+    } catch (error) {
+      logger.error('Get course live viewers failed:', error);
+      return 0;
+    }
+  }
+
+  /**
+   * Get live viewer counts for multiple courses (batch)
+   */
+  async getCoursesLiveViewers(courseIds: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+
+    try {
+      if (redisPubClient && redisPubClient.status === 'ready') {
+        const pipeline = redisPubClient.pipeline();
+        const twoMinutesAgo = Date.now() - 120000;
+
+        courseIds.forEach(id => {
+          pipeline.zcount(`course:presence:${id}`, twoMinutesAgo, '+inf');
+        });
+
+        const results = await pipeline.exec();
+
+        courseIds.forEach((id, index) => {
+          const count = results?.[index]?.[1] as number || 0;
+          counts.set(id, count);
+        });
+      } else {
+        // Fallback: all zero
+        courseIds.forEach(id => counts.set(id, 0));
+      }
+    } catch (error) {
+      logger.error('Batch course live viewers failed:', error);
+      courseIds.forEach(id => counts.set(id, 0));
+    }
+
+    return counts;
   }
 
   /**

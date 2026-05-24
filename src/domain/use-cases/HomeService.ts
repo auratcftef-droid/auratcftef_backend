@@ -365,10 +365,10 @@ export class HomeService {
       await cacheService.delete(`dashboard:user:${userId}`)
 
       // Emit Pusher event for real-time dashboard update
-      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+      pusher.trigger(`private-${userId}`, 'study-session-updated', {
         userId,
         timestamp: new Date().toISOString()
-      })
+      }).catch(() => {})
 
       return await this.getStudySessionData(userId)
     } catch (error) {
@@ -402,10 +402,10 @@ export class HomeService {
       await cacheService.delete(`dashboard:user:${userId}`)
 
       // Emit Pusher event for real-time dashboard update
-      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+      pusher.trigger(`private-${userId}`, 'study-session-updated', {
         userId,
         timestamp: new Date().toISOString()
-      })
+      }).catch(() => {})
 
       return await this.getStudySessionData(userId)
     } catch (error) {
@@ -442,10 +442,10 @@ export class HomeService {
       await cacheService.delete(`dashboard:user:${userId}`)
 
       // Emit Pusher event for real-time dashboard update
-      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+      pusher.trigger(`private-${userId}`, 'study-session-updated', {
         userId,
         timestamp: new Date().toISOString()
-      })
+      }).catch(() => {})
 
       return await this.getStudySessionData(userId)
     } catch (error) {
@@ -486,10 +486,10 @@ export class HomeService {
       await cacheService.delete(`dashboard:user:${userId}`)
 
       // Emit Pusher event for real-time dashboard update
-      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+      pusher.trigger(`private-${userId}`, 'study-session-updated', {
         userId,
         timestamp: new Date().toISOString()
-      })
+      }).catch(() => {})
 
       return await this.getStudySessionData(userId)
     } catch (error) {
@@ -528,10 +528,10 @@ export class HomeService {
       await cacheService.delete(`dashboard:user:${userId}`)
 
       // Emit Pusher event for real-time dashboard update
-      await pusher.trigger(`private-${userId}`, 'study-session-updated', {
+      pusher.trigger(`private-${userId}`, 'study-session-updated', {
         userId,
         timestamp: new Date().toISOString()
-      })
+      }).catch(() => {})
 
       return await this.getStudySessionData(userId)
     } catch (error) {
@@ -1133,7 +1133,7 @@ REPONSE EN JSON:
   // Calculate study streak
   private static async calculateStudyStreak(userId: string): Promise<number> {
     try {
-      const [sessions, testResults, lessonProgress, lessonCompletions, liveParticipation] = await Promise.all([
+      const [sessions, testResults, lessonProgress, lessonCompletions, liveParticipation, immigrationSims, voiceSims] = await Promise.all([
         prisma.simulation.findMany({
           where: { userId, startedAt: { not: null } },
           select: { startedAt: true },
@@ -1164,6 +1164,20 @@ REPONSE EN JSON:
           select: { joinedAt: true },
           orderBy: { joinedAt: 'desc' },
           take: 100
+        }),
+        // Immigration simulations count as study activity
+        prisma.immigrationSimulation.findMany({
+          where: { userId },
+          select: { createdAt: true, completedAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 100
+        }),
+        // Voice simulations (TCF/TEF oral) count as study activity
+        prisma.voiceSimulation.findMany({
+          where: { userId },
+          select: { createdAt: true, updatedAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 100
         })
       ])
 
@@ -1182,6 +1196,8 @@ REPONSE EN JSON:
       for (const lp of lessonProgress) addDay(lp.updatedAt)
       for (const lc of lessonCompletions) addDay(lc.completedAt)
       for (const live of liveParticipation) addDay(live.joinedAt)
+      for (const imm of immigrationSims) { addDay(imm.completedAt); addDay(imm.createdAt) }
+      for (const voice of voiceSims) addDay(voice.createdAt)
 
       let streak = 0
       const today = new Date()

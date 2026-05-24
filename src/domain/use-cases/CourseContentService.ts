@@ -1027,6 +1027,10 @@ export class LessonService {
         }
       });
 
+      // Record daily activity for streak calculation
+      const StudyTrackingService = require('./StudyTrackingService').StudyTrackingService;
+      await StudyTrackingService.recordDailyActivity(userId, 10, new Date()); // 10 minutes for lesson completion
+
       // Get updated progress
       // Get all lessons for this course to count completions
       const courseLessons = await prisma.courseLesson.findMany({

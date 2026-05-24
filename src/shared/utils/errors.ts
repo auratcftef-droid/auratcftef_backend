@@ -110,3 +110,17 @@ export class AuthorizationError extends Error {
     this.isOperational = true;
   }
 }
+
+export class ServiceUnavailableError extends Error {
+  public statusCode: number;
+  public code: string;
+  public isOperational: boolean;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ServiceUnavailableError';
+    this.statusCode = 503;
+    this.code = 'SERVICE_UNAVAILABLE';
+    this.isOperational = true;
+  }
+}

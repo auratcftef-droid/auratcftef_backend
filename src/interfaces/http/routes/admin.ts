@@ -242,6 +242,20 @@ router.delete('/managers/:managerId',
 router.get('/statistics', authenticate, requireAdmin, AdminController.getStatistics);
 
 /**
+ * @route   GET /api/admin/personal-stats
+ * @desc    Get admin personal stats (actions, sessions, moderated content)
+ * @access  Private (Admin)
+ */
+router.get('/personal-stats', authenticate, requireAdmin, AdminController.getPersonalStats);
+
+/**
+ * @route   GET /api/admin/activity-log
+ * @desc    Get admin activity log
+ * @access  Private (Admin)
+ */
+router.get('/activity-log', authenticate, requireAdmin, AdminController.getActivityLog);
+
+/**
  * @route   GET /api/admin/metrics/teaching
  * @desc    Get teaching performance analytics
  * @access  Private (Admin)
@@ -709,5 +723,115 @@ router.delete('/immigration-simulations/:id',
   }),
   AdminController.deleteImmigrationSimulation
 );
+
+/**
+ * @route   POST /api/admin/migrate-profile-images
+ * @desc    Scan DB for local/broken profile image URLs, clear them, attempt Cloudinary re-upload if file exists on disk
+ * @access  Private (Admin only)
+ */
+router.post('/migrate-profile-images', authenticate, requireAdmin, async (req, res) => {
+  try {
+    const { prisma } = await import('@infrastructure/prisma/connection');
+    const { CloudinaryService } = await import('@domain/use-cases/CloudinaryService');
+    const fs = await import('fs/promises');
+    const path = await import('path');
+
+    const localPatterns = ['http://localhost', 'http://127.0.0.1', '/uploads/'];
+
+    const usersWithImages = await prisma.user.findMany({
+      where: {
+        OR: [
+          { profileImage: { not: null } },
+          { profilePicture: { not: null } }
+        ]
+      },
+      select: { id: true, email: true, profileImage: true, profilePicture: true }
+    });
+
+    const report = {
+      total: usersWithImages.length,
+      localUrlsFound: 0,
+      cleared: 0,
+      reuploadedToCloudinary: 0,
+      alreadyCloudinary: 0,
+      errors: [] as string[]
+    };
+
+    const isCloudinaryReady = CloudinaryService.isConfigured();
+
+    for (const user of usersWithImages) {
+      const imgUrl = user.profileImage || user.profilePicture || '';
+
+      const isLocal = localPatterns.some(p => imgUrl.startsWith(p));
+      const isCloudinaryUrl = imgUrl.startsWith('https://res.cloudinary.com');
+
+      if (isCloudinaryUrl) {
+        report.alreadyCloudinary++;
+        continue;
+      }
+
+      if (!isLocal && imgUrl !== '') {
+        continue;
+      }
+
+      report.localUrlsFound++;
+
+      let reuploaded = false;
+
+      if (isCloudinaryReady && isLocal) {
+        try {
+          const relativePath = imgUrl
+            .replace(/^https?:\/\/[^/]+/, '')
+            .replace(/^\/uploads\//, '');
+          const uploadDir = process.env.UPLOAD_PATH || 'uploads/';
+          const diskPath = path.join(uploadDir, relativePath);
+
+          await fs.access(diskPath);
+
+          const cloudResult = await CloudinaryService.uploadFile(diskPath, {
+            folder: 'tcf-tef-platform/profile-images',
+            resource_type: 'image',
+            tags: ['profile', user.id, 'migrated']
+          });
+
+          await prisma.user.update({
+            where: { id: user.id },
+            data: {
+              profileImage: cloudResult.secure_url,
+              profilePicture: cloudResult.secure_url
+            }
+          });
+
+          reuploaded = true;
+          report.reuploadedToCloudinary++;
+
+          try { await fs.unlink(diskPath); } catch {}
+        } catch {
+          report.errors.push(`User ${user.email}: file not on disk, URL cleared`);
+        }
+      }
+
+      if (!reuploaded) {
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { profileImage: null, profilePicture: null }
+        });
+        report.cleared++;
+      }
+    }
+
+    res.json({
+      success: true,
+      data: { report },
+      message: 'Profile image migration completed'
+    });
+  } catch (error) {
+    console.error('Migration error:', error);
+    res.status(500).json({
+      success: false,
+      error: { message: 'Migration failed', details: error instanceof Error ? error.message : 'Unknown error' }
+    });
+  }
+});
 
 export { router as adminRoutes };

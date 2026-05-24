@@ -9,6 +9,7 @@ import { UserRole, SubscriptionTier, LiveSessionStatus } from '@prisma/client';
 import { logger } from '@shared/utils/logger';
 import { AgoraService } from './AgoraService';
 import { cacheService } from './CacheService';
+import { RealTimeMessagingService } from './RealTimeMessagingService';
 import {
   CreateLiveSessionRequest,
   LiveSessionWithDetails,
@@ -206,16 +207,18 @@ export class LiveSessionService {
   }> {
     try {
       const { page = 1, limit = 10, sortBy = 'date', sortOrder = 'asc' } = pagination;
-      const { search, level, category, tier, status } = filters;
+      const { search, level, category, tier, status, createdById } = filters;
 
-      // Get user subscription tier if userId is provided
+      // Get user subscription tier and role if userId is provided
       let userSubscriptionTier: SubscriptionTier | null = null;
+      let userRole: string | null = null;
       if (userId) {
         const user = await prisma.user.findUnique({
           where: { id: userId },
-          select: { subscriptionTier: true }
+          select: { subscriptionTier: true, role: true }
         });
         userSubscriptionTier = user?.subscriptionTier || null;
+        userRole = user?.role || null;
       }
 
       // Build where clause
@@ -224,26 +227,31 @@ export class LiveSessionService {
         isOneOnOne: false
       };
 
-      // Filter by subscription tier access - only show sessions user can access
-      if (userSubscriptionTier) {
-        // User is authenticated - filter by their subscription tier
-        const tierHierarchy = {
-          [SubscriptionTier.FREE]: 0,
-          [SubscriptionTier.ESSENTIAL]: 1,
-          [SubscriptionTier.PREMIUM]: 2,
-          [SubscriptionTier.PRO]: 3
-        };
-        const userTierLevel = tierHierarchy[userSubscriptionTier] || 0;
-        
-        // Only show sessions where requiredTier level <= user tier level
-        const allowedTiers = Object.entries(tierHierarchy)
-          .filter(([_, level]) => level <= userTierLevel)
-          .map(([tier, _]) => tier as SubscriptionTier);
-        
-        where.requiredTier = { in: allowedTiers };
-      } else {
-        // User is not authenticated - only show FREE sessions
-        where.requiredTier = SubscriptionTier.FREE;
+      // Admins and managers can see ALL sessions regardless of subscription tier
+      const isContentProvider = userRole && [
+        UserRole.ADMIN, UserRole.SENIOR_MANAGER, UserRole.JUNIOR_MANAGER
+      ].includes(userRole as any);
+
+      if (!isContentProvider) {
+        // Filter by subscription tier access - only show sessions user can access
+        if (userSubscriptionTier) {
+          const tierHierarchy = {
+            [SubscriptionTier.FREE]: 0,
+            [SubscriptionTier.ESSENTIAL]: 1,
+            [SubscriptionTier.PREMIUM]: 2,
+            [SubscriptionTier.PRO]: 3
+          };
+          const userTierLevel = tierHierarchy[userSubscriptionTier] || 0;
+          
+          const allowedTiers = Object.entries(tierHierarchy)
+            .filter(([_, level]) => level <= userTierLevel)
+            .map(([tier, _]) => tier as SubscriptionTier);
+          
+          where.requiredTier = { in: allowedTiers };
+        } else {
+          // User is not authenticated - only show FREE sessions
+          where.requiredTier = SubscriptionTier.FREE;
+        }
       }
 
       if (search) {
@@ -265,34 +273,41 @@ export class LiveSessionService {
       }
 
       if (tier) {
-        // If tier filter is specified, it should still respect user access
-        // But allow filtering within accessible tiers
         const requestedTier = tier.toUpperCase() as SubscriptionTier;
-        if (userSubscriptionTier) {
-          const tierHierarchy = {
-            [SubscriptionTier.FREE]: 0,
-            [SubscriptionTier.ESSENTIAL]: 1,
-            [SubscriptionTier.PREMIUM]: 2,
-            [SubscriptionTier.PRO]: 3
-          };
-          const userTierLevel = tierHierarchy[userSubscriptionTier] || 0;
-          const requestedTierLevel = tierHierarchy[requestedTier] || 0;
-          
-          // Only apply tier filter if user has access to it
-          if (requestedTierLevel <= userTierLevel) {
-            where.requiredTier = requestedTier;
+        // For content providers (admins/managers), allow any tier filter
+        if (!isContentProvider) {
+          // Regular users must respect subscription tier access
+          if (userSubscriptionTier) {
+            const tierHierarchy = {
+              [SubscriptionTier.FREE]: 0,
+              [SubscriptionTier.ESSENTIAL]: 1,
+              [SubscriptionTier.PREMIUM]: 2,
+              [SubscriptionTier.PRO]: 3
+            };
+            const userTierLevel = tierHierarchy[userSubscriptionTier] || 0;
+            const requestedTierLevel = tierHierarchy[requestedTier] || 0;
+            
+            if (requestedTierLevel <= userTierLevel) {
+              where.requiredTier = requestedTier;
+            } else {
+              where.requiredTier = { in: [] };
+            }
           } else {
-            // User doesn't have access to requested tier, return empty
-            where.requiredTier = { in: [] };
+            if (requestedTier === SubscriptionTier.FREE) {
+              where.requiredTier = SubscriptionTier.FREE;
+            } else {
+              where.requiredTier = { in: [] };
+            }
           }
         } else {
-          // Not authenticated - only allow FREE tier filter
-          if (requestedTier === SubscriptionTier.FREE) {
-            where.requiredTier = SubscriptionTier.FREE;
-          } else {
-            where.requiredTier = { in: [] };
-          }
+          // Admin/manager: allow filtering by any tier directly
+          where.requiredTier = requestedTier;
         }
+      }
+
+      // Filter sessions created by specific user (for /created endpoint)
+      if (createdById) {
+        where.createdById = createdById;
       }
 
       if (status) {
@@ -433,20 +448,12 @@ export class LiveSessionService {
         }
       });
 
-      // Award XP for live session attendance
+      // Track live session usage for subscription limits
       try {
-        const XPService = require('./XpService').default;
-        await XPService.awardLiveSessionAttendanceXP(userId, sessionId);
-      } catch (xpError: any) {
-        logger.error('Failed to award XP for live session attendance', { userId, sessionId, error: xpError.message });
-      }
-
-      // Check live session attendance achievements
-      try {
-        const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService;
-        await AchievementTriggerService.checkLiveSessionAchievements(userId);
-      } catch (achievementError: any) {
-        logger.error('Failed to check live session achievements', { userId, sessionId, error: achievementError.message });
+        const { UsageTracker } = await import('./subscriptions/UsageTracker');
+        await UsageTracker.incrementQuota(userId, 'LIVE_SESSION');
+      } catch (usageError: any) {
+        logger.error('Failed to track live session usage', { userId, sessionId, error: usageError.message });
       }
 
       logger.info('User registered for live session successfully', { sessionId, userId });
@@ -606,6 +613,18 @@ export class LiveSessionService {
       if (existingSession.status === 'SCHEDULED' && newStatus === 'LIVE') {
         console.log('📧 Status changed to LIVE - sending reminder emails to participants...');
         const { EmailService } = await import('./EmailService');
+        const liveStartedAt = new Date()
+
+        await prisma.liveSessionParticipant.updateMany({
+          where: {
+            liveSessionId: sessionId
+          },
+          data: {
+            joinedAt: liveStartedAt,
+            leftAt: null,
+            attended: false
+          }
+        });
         
         const sessionDate = new Date(updatedSession.date);
         const sessionEnd = new Date(sessionDate.getTime() + (updatedSession.duration * 60 * 1000));
@@ -645,6 +664,95 @@ export class LiveSessionService {
         });
       }
 
+      // Emit socket event when session is ended (COMPLETED)
+      if (newStatus === 'COMPLETED' || newStatus === 'CANCELLED') {
+        const socketService = RealTimeMessagingService.getInstance();
+        if (socketService) {
+          const io = socketService.getIO();
+          const roomName = `live-session:${sessionId}`;
+          console.log(`📡 Broadcasting session:ended to ${roomName}`);
+          io.to(roomName).emit('live-session:ended', {
+            sessionId,
+            endedBy: userId,
+            endedAt: new Date(),
+            reason: newStatus === 'CANCELLED' ? 'cancelled' : 'ended'
+          });
+        }
+      }
+
+      if (newStatus === 'COMPLETED') {
+        const completedAt = new Date()
+        const participants = updatedSession.participants || []
+
+        for (const participant of participants) {
+          const joinedAt = participant.joinedAt ? new Date(participant.joinedAt) : completedAt
+          const leftAt = participant.leftAt ? new Date(participant.leftAt) : completedAt
+          const attendanceMinutes = Math.max(0, Math.round((leftAt.getTime() - joinedAt.getTime()) / (1000 * 60)))
+          const qualifiedForXp = attendanceMinutes >= 30
+
+          try {
+            await prisma.liveSessionParticipant.update({
+              where: {
+                userId_liveSessionId: {
+                  userId: participant.userId,
+                  liveSessionId: sessionId
+                }
+              },
+              data: {
+                leftAt: participant.leftAt ?? completedAt,
+                attended: qualifiedForXp
+              }
+            })
+          } catch (participantUpdateError: any) {
+            logger.error('Failed to finalize live session attendance', {
+              sessionId,
+              userId: participant.userId,
+              error: participantUpdateError.message
+            })
+          }
+
+          if (!qualifiedForXp || participant.attended) {
+            continue
+          }
+
+          try {
+            const XPService = require('./XpService').default
+            await XPService.awardLiveSessionAttendanceXP(participant.userId, sessionId)
+          } catch (xpError: any) {
+            logger.error('Failed to award XP for qualified live session attendance', {
+              userId: participant.userId,
+              sessionId,
+              attendanceMinutes,
+              error: xpError.message
+            })
+          }
+
+          try {
+            const AchievementTriggerService = require('./AchievementTriggerService').AchievementTriggerService
+            await AchievementTriggerService.checkLiveSessionAchievements(participant.userId)
+          } catch (achievementError: any) {
+            logger.error('Failed to check live session achievements after qualified attendance', {
+              userId: participant.userId,
+              sessionId,
+              attendanceMinutes,
+              error: achievementError.message
+            })
+          }
+
+          try {
+            const StudyTrackingService = require('./StudyTrackingService').StudyTrackingService
+            await StudyTrackingService.recordDailyActivity(participant.userId, attendanceMinutes, completedAt)
+          } catch (activityError: any) {
+            logger.error('Failed to record qualified live session activity', {
+              userId: participant.userId,
+              sessionId,
+              attendanceMinutes,
+              error: activityError.message
+            })
+          }
+        }
+      }
+
       console.log('✅ Session status updated successfully in database:', {
         sessionId,
         oldStatus: existingSession.status,
@@ -667,6 +775,104 @@ export class LiveSessionService {
       } as LiveSessionWithDetails;
     } catch (error) {
       logger.error('Failed to update session status', { sessionId, newStatus, userId, error });
+      throw error;
+    }
+  }
+
+  /**
+   * Eject/kick a participant from the session (Creator/Admin/Manager only)
+   */
+  static async ejectParticipant(
+    sessionId: string,
+    participantUserId: string,
+    requestingUserId: string,
+    requestingUserRole: UserRole
+  ): Promise<void> {
+    try {
+      // Get the session
+      const session = await prisma.liveSession.findUnique({
+        where: { id: sessionId },
+        include: {
+          participants: {
+            where: { userId: participantUserId },
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  firstName: true,
+                  lastName: true,
+                  email: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      if (!session) {
+        throw new NotFoundError('Live session not found');
+      }
+
+      // Check if participant is in the session
+      if (session.participants.length === 0) {
+        throw new NotFoundError('Participant not found in this session');
+      }
+
+      // Authorization check
+      const isAdminOrManager = requestingUserRole !== 'STUDENT' && 
+        [UserRole.ADMIN, UserRole.SENIOR_MANAGER, UserRole.JUNIOR_MANAGER].includes(requestingUserRole as any);
+      const isCreator = session.createdById === requestingUserId;
+
+      if (!isAdminOrManager && !isCreator) {
+        throw new AuthorizationError('Access denied. Only admins, managers, or session creators can eject participants.');
+      }
+
+      // Cannot eject the creator/host
+      if (participantUserId === session.createdById) {
+        throw new ValidationError('Cannot eject the session host/creator');
+      }
+
+      // Remove participant from session
+      await prisma.liveSessionParticipant.delete({
+        where: {
+          userId_liveSessionId: {
+            userId: participantUserId,
+            liveSessionId: sessionId
+          }
+        }
+      });
+
+      // Emit kick event to the specific user and the session room
+      const socketService = RealTimeMessagingService.getInstance();
+      if (socketService) {
+        const io = socketService.getIO();
+        const roomName = `live-session:${sessionId}`;
+        
+        // Notify the kicked user specifically
+        io.to(`user:${participantUserId}`).emit('live-session:kicked', {
+          sessionId,
+          kickedBy: requestingUserId,
+          kickedAt: new Date(),
+          reason: 'removed_by_host'
+        });
+
+        // Notify other participants that someone left
+        io.to(roomName).emit('live-session:participant-left', {
+          sessionId,
+          userId: participantUserId,
+          userName: `${session.participants[0].user.firstName} ${session.participants[0].user.lastName}`,
+          leftAt: new Date(),
+          reason: 'ejected'
+        });
+      }
+
+      logger.info('Participant ejected from session', {
+        sessionId,
+        participantUserId,
+        ejectedBy: requestingUserId
+      });
+    } catch (error) {
+      logger.error('Failed to eject participant', { sessionId, participantUserId, requestingUserId, error });
       throw error;
     }
   }

@@ -439,6 +439,53 @@ export class RealTimeMessagingService {
       logger.debug('User joined room', { userId, roomId });
     });
 
+    // Live session: hand raise broadcast
+    socket.on('live-session:hand-raise', (data) => {
+      const { sessionId, raised } = data;
+      if (!sessionId) return;
+
+      const roomName = `live-session:${sessionId}`;
+      // Broadcast to all others in the session room (not back to sender)
+      socket.to(roomName).emit('live-session:hand-raise', {
+        sessionId,
+        userId,
+        raised,
+        timestamp: new Date()
+      });
+
+      logger.debug('Hand raise broadcast', { userId, sessionId, raised });
+    });
+
+    // Live session: screen share start broadcast
+    socket.on('live:screen-share:start', (data) => {
+      const { sessionId, roomId } = data;
+      if (!sessionId && !roomId) return;
+
+      const roomName = roomId || `live-session:${sessionId}`;
+      socket.to(roomName).emit('live:screen-share:start', {
+        sessionId,
+        userId,
+        timestamp: new Date()
+      });
+
+      logger.debug('Screen share start broadcast', { userId, sessionId });
+    });
+
+    // Live session: screen share stop broadcast
+    socket.on('live:screen-share:stop', (data) => {
+      const { sessionId, roomId } = data;
+      if (!sessionId && !roomId) return;
+
+      const roomName = roomId || `live-session:${sessionId}`;
+      socket.to(roomName).emit('live:screen-share:stop', {
+        sessionId,
+        userId,
+        timestamp: new Date()
+      });
+
+      logger.debug('Screen share stop broadcast', { userId, sessionId });
+    });
+
     // Leave chat room
     socket.on('room:leave', (data) => {
       const { roomId } = data;

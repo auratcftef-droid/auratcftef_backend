@@ -192,4 +192,85 @@ router.get('/online-users', authenticate, async (req: Request, res: Response) =>
   }
 });
 
+/**
+ * @route POST /api/presence/course-heartbeat
+ * @desc Send heartbeat to track user watching a specific course
+ * @access Private
+ */
+router.post('/course-heartbeat', authenticate, async (req: Request, res: Response) => {
+  try {
+    const userId = req.user?.id;
+    const { courseId } = req.body;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+    }
+
+    if (!courseId) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Course ID required' }
+      });
+    }
+
+    await presenceService.courseHeartbeat(userId, courseId);
+
+    res.json({
+      success: true,
+      data: {
+        user_id: userId,
+        course_id: courseId,
+        timestamp: new Date().toISOString()
+      },
+      message: 'Course heartbeat received'
+    });
+  } catch (error: any) {
+    logger.error('Course heartbeat error:', error);
+    res.status(500).json({
+      success: false,
+      error: { message: 'Failed to process course heartbeat' }
+    });
+  }
+});
+
+/**
+ * @route GET /api/presence/course/:courseId/live-viewers
+ * @desc Get live viewer count for a specific course
+ * @access Private (admin/manager only)
+ */
+router.get('/course/:courseId/live-viewers', authenticate, async (req: Request, res: Response) => {
+  try {
+    const user = req.user;
+    const { courseId } = req.params;
+
+    // Allow admin, managers, and the course creator to see live viewers
+    if (user?.role !== 'ADMIN' && user?.role !== 'SENIOR_MANAGER' && user?.role !== 'JUNIOR_MANAGER') {
+      return res.status(403).json({
+        success: false,
+        error: { message: 'Manager access required' }
+      });
+    }
+
+    const count = await presenceService.getCourseLiveViewers(courseId);
+
+    res.json({
+      success: true,
+      data: {
+        course_id: courseId,
+        live_viewers: count,
+        timestamp: new Date().toISOString()
+      }
+    });
+  } catch (error: any) {
+    logger.error('Get course live viewers error:', error);
+    res.status(500).json({
+      success: false,
+      error: { message: 'Failed to get live viewers' }
+    });
+  }
+});
+
 export default router;

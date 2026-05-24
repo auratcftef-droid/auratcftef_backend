@@ -3,6 +3,7 @@ import { CourseContentService, LessonService } from '@domain/use-cases/CourseCon
 import { logger } from '@shared/utils/logger';
 import { ValidationError, NotFoundError, ForbiddenError } from '@shared/utils/errors';
 import { CourseLevel, CourseCategory } from '@prisma/client';
+import { pusher } from '@domain/use-cases/PusherService';
 
 export class CourseContentController {
   /**
@@ -317,6 +318,13 @@ export class CourseContentController {
       const userId = req.user!.userId;
 
       const result = await CourseContentService.enrollInCourse(courseId, userId);
+
+      // Emit Pusher event for real-time course enrollment update
+      pusher.trigger(`private-${userId}`, 'course-enrolled', {
+        courseId,
+        userId,
+        timestamp: new Date().toISOString()
+      }).catch(() => {}) // Silently fail if Pusher is unavailable
 
       res.status(201).json({
         success: true,

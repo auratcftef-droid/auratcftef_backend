@@ -154,6 +154,17 @@ router.put('/:notificationId/archive',
 );
 
 /**
+ * @route   DELETE /api/notifications/:notificationId/user
+ * @desc    Delete user notification (for current user)
+ * @access  Private
+ */
+router.delete('/:notificationId/user',
+  authenticate,
+  validateParams({ notificationId: commonSchemas.id }),
+  NotificationController.deleteUserNotification
+);
+
+/**
  * @route   DELETE /api/notifications/:notificationId
  * @desc    Delete notification (Admin only)
  * @access  Private (Admin)

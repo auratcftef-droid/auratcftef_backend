@@ -147,14 +147,14 @@ export class XPService {
                         select: { totalXP: true, weeklyXP: true, monthlyXP: true }
                     });
                     if (user) {
-                        await pusher.trigger(`private-${userId}`, 'xp-updated', {
+                        pusher.trigger(`private-${userId}`, 'xp-updated', {
                             totalXP: user.totalXP,
                             weeklyXP: user.weeklyXP,
                             monthlyXP: user.monthlyXP,
                             amount,
                             source,
                             timestamp: new Date().toISOString()
-                        });
+                        }).catch(() => {});
                     }
                 }
             } catch (pusherError: any) {

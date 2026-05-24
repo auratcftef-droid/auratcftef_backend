@@ -106,6 +106,32 @@ router.post('/upload-profile-image', authenticate, async (req, res, next) => {
 router.post('/change-password', authenticate, validate(userSchemas.changePassword), UserController.changePassword);
 
 /**
+ * @route   POST /api/users/deactivate-account
+ * @desc    Self-service account deactivation (student closes their own account)
+ * @access  Private
+ */
+router.post('/deactivate-account', authenticate, async (req, res) => {
+  try {
+    const userId = req.user!.userId || (req.user as any).id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: { message: 'Authentication required' } });
+    }
+
+    await prisma.user.update({
+      where: { id: userId },
+      data: { status: 'INACTIVE' as any, updatedAt: new Date() }
+    });
+
+    await prisma.refreshToken.deleteMany({ where: { userId } });
+
+    return res.json({ success: true, message: 'Account deactivated successfully' });
+  } catch (error: any) {
+    console.error('Error deactivating account:', error);
+    return res.status(500).json({ success: false, error: { message: 'Failed to deactivate account' } });
+  }
+});
+
+/**
  * @route   GET /api/users/dashboard
  * @desc    Get user dashboard stats
  * @access  Private

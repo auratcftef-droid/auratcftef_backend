@@ -676,6 +676,7 @@ export class LiveSessionController {
               lastName: true,
               email: true,
               profilePicture: true,
+              profileImage: true,
               role: true
             }
           }
@@ -686,7 +687,7 @@ export class LiveSessionController {
         id: p.user.id,
         name: `${p.user.firstName} ${p.user.lastName}`,
         email: p.user.email,
-        profilePicture: p.user.profilePicture,
+        profilePicture: p.user.profileImage || p.user.profilePicture,
         role: p.user.role,
         isMuted: false, // Default values since these fields don't exist in schema
         isVideoOn: true,
@@ -801,13 +802,14 @@ export class LiveSessionController {
   });
 
   /**
-   * Remove participant from session
+   * Remove participant from session (eject/kick)
    */
   static removeParticipant = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { sessionId, participantId } = req.params;
     const userId = req.user?.userId;
+    const userRole = req.user?.role;
 
-    if (!userId) {
+    if (!userId || !userRole) {
       res.status(401).json({
         success: false,
         error: { message: 'Authentication required' }
@@ -816,35 +818,32 @@ export class LiveSessionController {
     }
 
     try {
-      const participant = await prisma.liveSessionParticipant.findFirst({
-        where: {
-          liveSessionId: sessionId,
-          userId: participantId
-        }
-      });
-
-      if (!participant) {
-        res.status(404).json({
-          success: false,
-          error: { message: 'Participant not found' }
-        });
-        return;
-      }
-
-      await prisma.liveSessionParticipant.delete({
-        where: { id: participant.id }
-      });
+      // Use LiveSessionService.ejectParticipant to properly emit socket events
+      await LiveSessionService.ejectParticipant(sessionId, participantId, userId, userRole as UserRole);
 
       res.status(200).json({
         success: true,
         message: 'Participant removed successfully'
       });
-    } catch (error) {
+    } catch (error: any) {
       logger.error('Failed to remove participant', { sessionId, participantId, userId, error });
-      res.status(500).json({
-        success: false,
-        error: { message: 'Failed to remove participant' }
-      });
+      
+      if (error.name === 'NotFoundError') {
+        res.status(404).json({
+          success: false,
+          error: { message: error.message }
+        });
+      } else if (error.name === 'AuthorizationError') {
+        res.status(403).json({
+          success: false,
+          error: { message: error.message }
+        });
+      } else {
+        res.status(500).json({
+          success: false,
+          error: { message: 'Failed to remove participant' }
+        });
+      }
     }
   });
 

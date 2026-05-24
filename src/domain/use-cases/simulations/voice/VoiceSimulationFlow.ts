@@ -279,6 +279,10 @@ export class VoiceSimulationFlow {
             // Increment quota when simulation is completed
             if (sim.userId) {
                 await UsageTracker.incrementQuota(sim.userId, 'VOICE');
+                try {
+                    const { StudyTrackingService } = require('../../StudyTrackingService');
+                    await StudyTrackingService.recordDailyActivity(sim.userId, 20, new Date());
+                } catch (e) {}
             }
             return { resultsData: { overallScore: 0, questionCount: 0, fallback: true } };
         }
@@ -353,6 +357,10 @@ export class VoiceSimulationFlow {
         // Increment quota when simulation is completed
         if (sim.userId) {
             await UsageTracker.incrementQuota(sim.userId, 'VOICE');
+            try {
+                const { StudyTrackingService } = require('../../StudyTrackingService');
+                await StudyTrackingService.recordDailyActivity(sim.userId, 20, new Date());
+            } catch (e) {}
         }
         return sim;
     }

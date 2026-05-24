@@ -196,9 +196,9 @@ export const commonSchemas = {
     'any.only': 'Course level must be one of: A1, A2, B1, B2, C1, C2'
   }),
 
-  // Course category validation
-  courseCategory: Joi.string().valid('GRAMMAR', 'LISTENING', 'READING', 'VOCABULARY', 'WRITING', 'ORAL', 'TCF_TEF').messages({
-    'any.only': 'Course category must be one of: GRAMMAR, LISTENING, READING, VOCABULARY, WRITING, ORAL, TCF_TEF'
+  // Course category validation - GRAMMAR and VOCABULARY removed (part of WRITING)
+  courseCategory: Joi.string().valid('LISTENING', 'READING', 'WRITING', 'ORAL', 'TCF_TEF').messages({
+    'any.only': 'Course category must be one of: LISTENING, READING, WRITING, ORAL, TCF_TEF'
   }),
 
   // Test type validation

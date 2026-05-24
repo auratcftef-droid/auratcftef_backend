@@ -370,6 +370,7 @@ export interface FilterParams {
   status?: string;
   type?: string;
   role?: string;
+  createdById?: string;
 }
 
 // File upload types

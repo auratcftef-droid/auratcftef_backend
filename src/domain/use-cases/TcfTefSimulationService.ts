@@ -340,8 +340,10 @@ class TCFTEFSimulationService {
       try {
         const { XPService } = require('../XpService');
         const AchievementTriggerService = require('../AchievementTriggerService').AchievementTriggerService;
+        const { StudyTrackingService } = require('./StudyTrackingService');
         await XPService.awardSimulationXP(userId, simulationId, results.percentage);
         await AchievementTriggerService.checkSimulationAchievements(userId, 'TCF_TEF', results.percentage);
+        await StudyTrackingService.recordDailyActivity(userId, 30, new Date());
       } catch (xpError: any) {
         logger.error('Failed to award XP for TCF/TEF simulation', { userId, simulationId, error: xpError.message });
       }

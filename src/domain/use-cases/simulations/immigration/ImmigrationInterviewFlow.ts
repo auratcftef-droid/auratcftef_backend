@@ -282,8 +282,10 @@ export class ImmigrationInterviewFlow {
         try {
             const { XPService } = require('../../XpService');
             const AchievementTriggerService = require('../../AchievementTriggerService').AchievementTriggerService;
+            const { StudyTrackingService } = require('../../StudyTrackingService');
             await XPService.awardSimulationXP(userId, sessionId, results.percentage);
             await AchievementTriggerService.checkSimulationAchievements(userId, 'IMMIGRATION', results.percentage);
+            await StudyTrackingService.recordDailyActivity(userId, 30, new Date());
         } catch (xpError: any) {
             console.error('Failed to award XP for immigration simulation', { userId, sessionId, error: xpError.message });
         }

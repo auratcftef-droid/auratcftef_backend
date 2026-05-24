@@ -121,34 +121,34 @@ export class PlatformAnalyticsService {
                 where: { createdAt: { gte: startDate } },
                 take: 10,
                 orderBy: { createdAt: 'desc' },
-                select: { id: true, firstName: true, lastName: true, email: true, role: true, createdAt: true, profilePicture: true }
+                select: { id: true, firstName: true, lastName: true, email: true, role: true, createdAt: true, profileImage: true }
             });
             recentRegistrations.forEach(user => {
                 const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
                 let roleLabel = user.role === 'ADMIN' ? 'administrateur' : user.role === 'SENIOR_MANAGER' ? 'tuteur senior' : user.role === 'JUNIOR_MANAGER' ? 'tuteur junior' : 'élève';
-                activities.push({ type: 'registration', userId: user.id, userName, action: `s'est inscrit comme ${roleLabel}`, timestamp: user.createdAt, status: 'success', profilePicture: user.profilePicture });
+                activities.push({ type: 'registration', userId: user.id, userName, userEmail: user.email, userRole: user.role, action: `s'est inscrit comme ${roleLabel}`, timestamp: user.createdAt, status: 'success', profilePicture: user.profileImage });
             });
 
             const recentLogins = await prisma.user.findMany({
                 where: { lastLoginAt: { gte: startDate, not: null } },
                 take: 15,
                 orderBy: { lastLoginAt: 'desc' },
-                select: { id: true, firstName: true, lastName: true, email: true, role: true, lastLoginAt: true, profilePicture: true }
+                select: { id: true, firstName: true, lastName: true, email: true, role: true, lastLoginAt: true, profileImage: true }
             });
             recentLogins.forEach(user => {
                 const userName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email;
-                activities.push({ type: 'login', userId: user.id, userName, action: 's\'est connecté', timestamp: user.lastLoginAt, status: 'info', profilePicture: user.profilePicture });
+                activities.push({ type: 'login', userId: user.id, userName, userEmail: user.email, userRole: user.role, action: 's\'est connecté', timestamp: user.lastLoginAt, status: 'info', profilePicture: user.profileImage });
             });
 
             const recentPayments = await prisma.payment.findMany({
                 where: { status: 'COMPLETED', createdAt: { gte: startDate } },
                 take: 10,
                 orderBy: { createdAt: 'desc' },
-                include: { user: { select: { firstName: true, lastName: true, email: true, profilePicture: true } } }
+                include: { user: { select: { firstName: true, lastName: true, email: true, role: true, profileImage: true } } }
             });
             recentPayments.forEach(payment => {
                 const userName = payment.user ? `${payment.user.firstName || ''} ${payment.user.lastName || ''}`.trim() || payment.user.email : 'Utilisateur inconnu';
-                activities.push({ type: 'payment', userId: payment.userId, userName, action: `a effectué un paiement de ${payment.amount} ${payment.currency || 'XAF'}`, timestamp: payment.createdAt, status: 'success', profilePicture: payment.user?.profilePicture });
+                activities.push({ type: 'payment', userId: payment.userId, userName, userEmail: payment.user?.email || null, userRole: payment.user?.role || null, action: `a effectué un paiement de ${payment.amount} ${payment.currency || 'XAF'}`, timestamp: payment.createdAt, status: 'success', profilePicture: payment.user?.profileImage });
             });
 
             const analyticsEvents = await prisma.analyticsEvent.findMany({

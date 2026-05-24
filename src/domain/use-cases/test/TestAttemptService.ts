@@ -193,9 +193,15 @@ export class TestAttemptService {
                 const XPService = require('../XpService').default;
                 const StatisticsService = require('../StatisticsService').default;
                 const AchievementTriggerService = require('../AchievementTriggerService').AchievementTriggerService;
+                const StudyTrackingService = require('../StudyTrackingService').StudyTrackingService;
                 await XPService.awardTestCompletionXP(userId, attempt.testId, finalScore);
                 await StatisticsService.incrementTestsCompleted(userId);
                 await AchievementTriggerService.checkTestAchievements(userId, attempt.testId, finalScore);
+
+                // Record daily activity for streak calculation
+                const testDurationMinutes = Math.max(1, Math.round((finalTimeSpent || 0) / 60));
+                await StudyTrackingService.recordDailyActivity(userId, testDurationMinutes, new Date());
+
                 StatisticsService.updateUserStatistics(userId).catch((err: any) => {
                     logger.error('Failed to update user statistics', { userId, error: err.message });
                 });

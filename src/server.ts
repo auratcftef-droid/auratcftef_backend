@@ -66,6 +66,7 @@ import dailyGoalRoutes from '@interfaces/http/routes/dailyGoals';
 import { teacherRoutes } from '@interfaces/http/routes/teachers';
 import userActivityRoutes from '@interfaces/http/routes/userActivity';
 import moderationRoutes from '@interfaces/http/routes/moderation';
+import { studyTrackingRoutes } from '@interfaces/http/routes/studyTracking';
 import { chatRoomService } from '@domain/use-cases/ChatRoomService';
 import { RealTimeMessagingService } from '@domain/use-cases/RealTimeMessagingService';
 import { MessageQueueWorker } from '@domain/use-cases/MessageQueueWorker';
@@ -266,6 +267,7 @@ app.use('/api', moderationRoutes);
 app.use('/api/health', healthRoutes);
 app.use('/api/pusher', pusherAuthRoutes);
 app.use('/api/presence', presenceRoutes);
+app.use('/api/study', studyTrackingRoutes);
 
 // Static file serving for uploads
 app.use('/uploads', express.static('uploads'));
@@ -311,17 +313,25 @@ server.listen(PORT, async () => {
   const dbStatus = dbHealth.healthy ? 'Connected' : 'Connection failed';
   console.log(`🔗 Database: ${dbStatus}`);
 
-  // Check Redis health (wait a bit for connection to establish)
-  await new Promise(resolve => setTimeout(resolve, 2000)); // Wait 2 seconds for Redis to connect
-  const redisHealth = await checkRedisHealth();
+  // Check Redis health - wait up to 10 seconds for all clients to be ready
+  let redisHealth = false;
+  for (let i = 0; i < 10; i++) {
+    redisHealth = await checkRedisHealth();
+    if (redisHealth) break;
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
   console.log(`🔴 Redis: ${redisHealth ? 'Connected' : 'Not connected'}`);
 
-  // Start message queue worker
-  try {
-    await messageQueueWorker.start();
-    console.log(`🔄 Message queue worker started`);
-  } catch (error) {
-    console.error(`❌ Failed to start message queue worker:`, error);
+  // Start message queue worker only after Redis is ready to avoid stream errors
+  if (redisHealth) {
+    try {
+      await messageQueueWorker.start();
+      console.log(`🔄 Message queue worker started`);
+    } catch (error) {
+      console.error(`❌ Failed to start message queue worker:`, error);
+    }
+  } else {
+    console.warn(`⚠️ Message queue worker skipped - Redis not ready`);
   }
 
   // Start reminder scheduler
@@ -362,8 +372,8 @@ server.listen(PORT, async () => {
     } catch (err) {
       console.warn('⚠️ Database heartbeat failed:', err.message);
     }
-  }, 4 * 60 * 1000); // Run every 4 minutes (Neon sleeps after 5)
-  console.log('💓 Database heartbeat scheduled (every 4 mins)');
+  }, 3 * 60 * 1000); // Run every 3 minutes (Neon sleeps after 5)
+  console.log('💓 Database heartbeat scheduled (every 3 mins)');
 
   logger.info(`🚀 Server running on port ${PORT}`);
   logger.info(`📊 Environment: ${config.nodeEnv}`);

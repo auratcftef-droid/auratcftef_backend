@@ -1,5 +1,6 @@
 import { prisma } from '@infrastructure/prisma/connection';
 import { PasswordService } from '@shared/utils/password';
+import { StudyTrackingService } from './StudyTrackingService';
 import {
   NotFoundError,
   ValidationError,
@@ -62,6 +63,15 @@ export class UserService {
         writing: { level: cefrLevel.level, subLevel: cefrLevel.subLevel, progress: Math.min(100, (totalPoints / 10)) }
       };
 
+      // Calculate average score across all tests
+      const averageScore = totalTests > 0 ? Math.round(totalPoints / totalTests) : 0
+
+      // Get actual streak and study time from tracking service
+      const [currentStreak, totalStudyTime] = await Promise.all([
+        StudyTrackingService.getCurrentStreak(userId),
+        StudyTrackingService.getTotalStudyTime(userId)
+      ])
+
       return {
         totalPoints,
         successfulTests,
@@ -71,7 +81,10 @@ export class UserService {
         currentCEFRLevel: cefrLevel.level,
         cefrSubLevel: cefrLevel.subLevel,
         skillLevels,
-        recentTests: testAttempts.slice(0, 5)
+        recentTests: testAttempts.slice(0, 5),
+        averageScore,
+        currentStreak,
+        totalStudyTime
       };
     } catch (error) {
       console.error('Error calculating user achievements:', error);
@@ -91,7 +104,10 @@ export class UserService {
           speaking: { level: "A1", subLevel: 1, progress: 0 },
           writing: { level: "A1", subLevel: 1, progress: 0 }
         },
-        recentTests: []
+        recentTests: [],
+        averageScore: 0,
+        currentStreak: 0,
+        totalStudyTime: "0h 0m"
       };
     }
   }

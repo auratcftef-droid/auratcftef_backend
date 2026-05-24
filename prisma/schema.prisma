@@ -43,11 +43,11 @@ model User {
   monthlyTcfTefSims            Int                      @default(0)
   monthlyTests                 Int                      @default(0)
   monthlyVoiceSims             Int                      @default(0)
-  monthlyAiMessages            Int                      @default(0)
   usedFreeTrial                Boolean                  @default(false)
   twoFactorEnabled             Boolean                  @default(false)
   twoFactorSecret              String?
   twoFactorBackupCodes         String?
+  monthlyAiMessages            Int                      @default(0)
   comments                     Comment[]                @relation("UserComments")
   courseEnrollments            CourseEnrollment[]
   createdCourses               Course[]                 @relation("CourseCreator")
@@ -62,6 +62,7 @@ model User {
   testAttempts                 TestAttempt[]
   createdTests                 Test[]                   @relation("TestCreator")
   notifications                UserNotification[]
+  sentNotifications            Notification[]           @relation("NotificationSender")
   progress                     UserProgress[]
   sentMessages                 Message[]                @relation("SentMessages")
   receivedMessages             Message[]                @relation("ReceivedMessages")
@@ -74,6 +75,8 @@ model User {
   marketplaceRequestsAsTutor   MarketplaceRequest[]     @relation("TutorRequests")
   sessionReminders             SessionReminder[]
   xpTransactions               XPTransaction[]          @relation("UserXPTransactions")
+  studySessions                StudySession[]           @relation
+  dailyActivities              DailyActivity[]          @relation
 
   @@index([createdAt])
   @@index([status, role, subscriptionTier, createdAt])
@@ -351,13 +354,13 @@ model TestAttempt {
   startedAt   DateTime             @default(now())
   completedAt DateTime?
   score       Float?
-  cefrLevel   String?              // CEFR level from TCF/TEF scoring (A1, A2, B1, B2, C1, C2)
-  tcfData     Json?                // Full TCF 2026 scoring data
   timeSpent   Int?
   answers     Json?
   feedback    String?
   createdAt   DateTime             @default(now())
   updatedAt   DateTime             @updatedAt
+  cefrLevel   String?
+  tcfData     Json?
   test        Test                 @relation(fields: [testId], references: [id], onDelete: Cascade)
   user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   questions   TestQuestionAnswer[]
@@ -472,6 +475,8 @@ model Notification {
   expiresAt         DateTime?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
+  senderId          String?
+  sender            User?              @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
   userNotifications UserNotification[]
 
   @@map("notifications")
@@ -712,8 +717,8 @@ model Simulation {
   levelAchieved        String?
   createdAt            DateTime          @default(now())
   startedAt            DateTime?
-  pausedAt             DateTime?
   completedAt          DateTime?
+  pausedAt             DateTime?
   totalPausedTime      Int               @default(0)
   levelAssessments     LevelAssessment[]
 
@@ -1300,6 +1305,37 @@ model vapi_prompt_configs {
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime
+}
+
+model StudySession {
+  id              String    @id @default(cuid())
+  userId          String
+  activityType    String
+  activityId      String?
+  activityName    String
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  durationMinutes Int       @default(0)
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([userId, startedAt])
+  @@index([startedAt])
+  @@map("study_sessions")
+}
+
+model DailyActivity {
+  id           String   @id @default(cuid())
+  userId       String
+  date         DateTime @db.Date
+  totalMinutes Int      @default(0)
+  sessionCount Int      @default(0)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId])
+  @@index([userId, date])
+  @@map("daily_activities")
 }
 
 enum UserRole {

@@ -3,6 +3,7 @@ import { prisma } from '@infrastructure/prisma/connection';
 import { logger } from '@shared/utils/logger';
 import { NotFoundError, ValidationError, ForbiddenError } from '@shared/utils/errors';
 import { CloudinaryService } from './CloudinaryService';
+import { PresenceService } from './PresenceService';
 import getVideoDuration from 'get-video-duration';
 // import { QuestionBankService } from './QuestionBankService';
 
@@ -1097,15 +1098,40 @@ export class ContentManagementService {
         return {
           ...primaryCourse,
           // Override with aggregated data
-          level: aggregatedLevels[0] || primaryCourse.level, // Keep first level as primary for display
-          requiredTier: aggregatedSubscriptions[0] || primaryCourse.requiredTier, // Keep first tier as primary
-          availableLevels: aggregatedLevels, // Store all levels
-          availableSubscriptions: aggregatedSubscriptions, // Store all subscriptions
+          level: aggregatedLevels[0] || primaryCourse.level,
+          requiredTier: aggregatedSubscriptions[0] || primaryCourse.requiredTier,
+          availableLevels: aggregatedLevels,
+          availableSubscriptions: aggregatedSubscriptions,
+          // Store ALL course IDs in this group for enrollment aggregation
+          _groupCourseIds: courseGroup.map((c: any) => c.id) as string[],
         };
       });
 
       // Apply pagination after deduplication
       const paginatedCourses = unifiedCourses.slice((page - 1) * limit, page * limit);
+
+      // Batch-fetch real enrollment stats for all course IDs in paginated set
+      const allGroupIds = paginatedCourses.flatMap((c: any) => (c._groupCourseIds as string[]) || [c.id]);
+      const enrollmentRows = allGroupIds.length > 0
+        ? await prisma.courseEnrollment.findMany({
+            where: { courseId: { in: allGroupIds } },
+            select: { courseId: true, progress: true, completedAt: true, status: true },
+          })
+        : [];
+
+      // Build per-courseId lookup, then aggregate per group below
+      const enrollByCoId = new Map<string, { progress: number; completedAt: Date | null; status: string }[]>();
+      for (const row of enrollmentRows) {
+        if (!enrollByCoId.has(row.courseId)) enrollByCoId.set(row.courseId, []);
+        enrollByCoId.get(row.courseId)!.push({ progress: row.progress, completedAt: row.completedAt, status: row.status });
+      }
+
+      // Get live viewer counts for all courses in parallel
+      const presenceService = new PresenceService();
+      const allCourseIdsForLive = paginatedCourses.flatMap((c: any) => (c._groupCourseIds as string[]) || [c.id]);
+      const liveViewersMap = allCourseIdsForLive.length > 0
+        ? await presenceService.getCoursesLiveViewers(allCourseIdsForLive)
+        : new Map<string, number>();
 
       // Process courses (now deduplicated - one course per title with aggregated data)
       const courseContent = paginatedCourses.map(course => {
@@ -1143,29 +1169,48 @@ export class ContentManagementService {
 
         const subscriptionsFrench = allSubscriptions.map(mapTierToFrench);
 
+        // Aggregate enrollment stats across all courses in this title-group
+        const groupIds: string[] = (course as any)._groupCourseIds || [course.id];
+        const groupEnrollments = groupIds.flatMap((id: string) => enrollByCoId.get(id) || []);
+        const totalEnrolled = groupEnrollments.length;
+        const completedStudents = groupEnrollments.filter((e: any) => e.completedAt !== null).length;
+        const inProgressStudents = groupEnrollments.filter((e: any) => e.completedAt === null && e.progress > 0).length;
+        const completionRate = totalEnrolled > 0
+          ? Math.round(groupEnrollments.reduce((sum: number, e: any) => sum + (e.progress || 0), 0) / totalEnrolled)
+          : 0;
+
+        // Aggregate live viewers across all course IDs in this group
+        const liveViewers = groupIds.reduce((sum, id) => sum + (liveViewersMap.get(id) || 0), 0);
+
         return {
           id: course.id,
           title: course.title,
           description: course.description,
-          level: allLevels, // Return array of levels
+          level: allLevels,
           category: course.category,
-          subscriptionTier: allSubscriptions, // Return array of subscriptions
+          subscriptionTier: allSubscriptions,
           contentType: course.lessons_data.length > 0 && course.lessons_data[0].videoUrl ? 'VIDEO' : 'NOTE',
           fileUrl: course.lessons_data.length > 0 ? course.lessons_data[0].content : undefined,
           thumbnailUrl: course.thumbnail,
-          duration: realDuration, // Use calculated real duration
-          totalVideoCount, // Real video count
+          duration: realDuration,
+          totalVideoCount,
           tags: course.tags,
           isPublished: course.isPublished,
           createdBy: course.createdBy,
           createdAt: course.createdAt,
           updatedAt: course.updatedAt,
-          // Add unified fields
           levels: allLevels,
-          subscriptions: subscriptionsFrench, // Return French names for frontend
+          subscriptions: subscriptionsFrench,
           lessons_data: course.lessons_data,
-          enrollmentCount: (course as any).subscriptions?.length || 0,
-          completionRate: (course as any).completionRate || 0
+          // Real enrollment stats from CourseEnrollment table
+          enrollmentCount: totalEnrolled,
+          students: totalEnrolled,
+          completedStudents,
+          inProgressStudents,
+          // Real-time live viewers (currently watching)
+          liveViewers,
+          activeStudents: liveViewers, // alias for frontend compatibility
+          completionRate,
         };
       });
 

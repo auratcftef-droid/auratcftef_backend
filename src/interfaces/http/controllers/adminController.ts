@@ -1164,4 +1164,168 @@ export class AdminController {
 
     res.status(200).json(response);
   });
+
+  /**
+   * Get admin personal stats (total actions, sessions count, moderated content)
+   */
+  static getPersonalStats = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      const adminId = req.user?.id;
+      if (!adminId) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+
+      // Get total actions from analytics events
+      const totalActions = await prisma.analyticsEvent.count({
+        where: { userId: adminId }
+      });
+
+      // Get audit log actions (moderation/admin actions)
+      const auditActions = await prisma.auditLog.count({
+        where: { userId: adminId }
+      });
+
+      // Get managed users count (for managers)
+      const managedUsers = await prisma.user.count({
+        where: { 
+          managerId: adminId,
+          role: 'STUDENT'
+        }
+      });
+
+      // Get created content count
+      const createdCourses = await prisma.course.count({
+        where: { authorId: adminId }
+      });
+
+      const createdTests = await prisma.test.count({
+        where: { authorId: adminId }
+      });
+
+      // Get active test sessions count
+      const sessionsCount = await prisma.testSession.count({
+        where: { userId: adminId }
+      });
+
+      const statsData = {
+        totalActions: totalActions + auditActions,
+        sessionsCount: sessionsCount || 1, // At least current session
+        contentModerated: auditActions,
+        managedUsers,
+        createdContent: createdCourses + createdTests,
+        lastActive: new Date().toISOString()
+      };
+
+      const response: ApiResponse = {
+        success: true,
+        data: statsData,
+        message: 'Personal stats retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  /**
+   * Get admin activity log
+   */
+  static getActivityLog = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { PrismaClient } = require('@prisma/client');
+    const prisma = new PrismaClient();
+
+    try {
+      const adminId = req.user?.id;
+      if (!adminId) {
+        res.status(401).json({ success: false, message: 'Unauthorized' });
+        return;
+      }
+
+      const limit = parseInt(req.query.limit as string) || 20;
+
+      // Get audit log actions (admin actions)
+      const auditLogs = await prisma.auditLog.findMany({
+        where: { userId: adminId },
+        take: limit,
+        orderBy: { createdAt: 'desc' }
+      });
+
+      // Get analytics events
+      const analyticsEvents = await prisma.analyticsEvent.findMany({
+        where: { userId: adminId },
+        take: limit,
+        orderBy: { createdAt: 'desc' }
+      });
+
+      // Combine and format activities
+      const activities = [
+        ...auditLogs.map((log: any) => ({
+          id: log.id,
+          type: 'system',
+          action: log.action,
+          target: log.resource + (log.resourceId ? ` #${log.resourceId.slice(-6)}` : ''),
+          timestamp: log.createdAt,
+          status: 'info'
+        })),
+        ...analyticsEvents.map((event: any) => ({
+          id: event.id,
+          type: mapEventTypeToActivity(event.eventType),
+          action: formatEventAction(event.eventType),
+          target: event.metadata?.target || event.metadata?.courseName || event.metadata?.testName || '',
+          timestamp: event.createdAt,
+          status: 'info'
+        }))
+      ]
+        .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+        .slice(0, limit);
+
+      const response: ApiResponse = {
+        success: true,
+        data: { activities },
+        message: 'Activity log retrieved successfully'
+      };
+
+      res.status(200).json(response);
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+}
+
+// Helper functions
+function mapEventTypeToActivity(eventType: string): string {
+  const typeMap: Record<string, string> = {
+    'user_login': 'user',
+    'user_registered': 'user',
+    'course_created': 'content',
+    'course_updated': 'content',
+    'course_published': 'content',
+    'test_created': 'content',
+    'test_updated': 'content',
+    'settings_updated': 'settings',
+    'user_updated': 'user',
+    'payment_received': 'payment'
+  };
+  return typeMap[eventType] || 'system';
+}
+
+function formatEventAction(eventType: string): string {
+  const actionMap: Record<string, string> = {
+    'user_login': 'Logged in',
+    'user_registered': 'User registered',
+    'course_created': 'Created course',
+    'course_updated': 'Updated course',
+    'course_published': 'Published course',
+    'test_created': 'Created test',
+    'test_updated': 'Updated test',
+    'settings_updated': 'Updated settings',
+    'user_updated': 'Updated user',
+    'payment_received': 'Payment received'
+  };
+  return actionMap[eventType] || eventType.replace(/_/g, ' ');
 }

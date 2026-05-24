@@ -91,6 +91,7 @@ export class UserManagementService {
                     subscriptionTier: true,
                     createdAt: true,
                     lastLoginAt: true,
+                    profileImage: true,
                     _count: {
                         select: {
                             courseEnrollments: true,
@@ -113,23 +114,31 @@ export class UserManagementService {
             users.map(async (user) => {
                 // Check real-time online status using PresenceService
                 const isOnline = await presenceService.isUserOnline(user.id);
+
+                // Count completed test attempts for progress
+                const completedTests = await prisma.testAttempt.count({
+                    where: { userId: user.id, status: 'COMPLETED' }
+                });
+
+                // Compute progress: avg score of completed attempts, capped to 100
+                let progress = 0;
+                if (completedTests > 0) {
+                    const scoreResult = await prisma.testAttempt.aggregate({
+                        where: { userId: user.id, status: 'COMPLETED', score: { not: null } },
+                        _avg: { score: true }
+                    });
+                    progress = Math.round(scoreResult._avg.score ?? 0);
+                }
                 
                 // Get additional metrics for admins/managers
                 let additionalMetrics = {};
                 if (user.role === 'ADMIN' || user.role === 'SENIOR_MANAGER' || user.role === 'JUNIOR_MANAGER') {
-                    // Get TCF/TEF simulations count
                     const tcfTefCount = await prisma.simulation.count({
                         where: { userId: user.id }
                     });
-                    
-                    // Get 1-on-1 sessions count
                     const oneOnOneCount = await prisma.liveSession.count({
-                        where: { 
-                            createdById: user.id,
-                            isOneOnOne: true
-                        }
+                        where: { createdById: user.id, isOneOnOne: true }
                     });
-                    
                     additionalMetrics = {
                         tcfTefSimulations: tcfTefCount,
                         oneOnOneSessions: oneOnOneCount
@@ -139,7 +148,9 @@ export class UserManagementService {
                 return {
                     ...user,
                     ...additionalMetrics,
-                    isOnline
+                    isOnline,
+                    completedTests,
+                    progress
                 };
             })
         );

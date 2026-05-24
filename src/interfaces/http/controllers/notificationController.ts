@@ -12,6 +12,7 @@ export class NotificationController {
   static createNotification = asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const notificationData: CreateNotificationRequest = req.body;
     const creatorRole = req.user?.role;
+    const senderId = req.user?.userId;
 
     if (!creatorRole) {
       res.status(401).json({
@@ -21,7 +22,7 @@ export class NotificationController {
       return;
     }
 
-    const notification = await NotificationService.createNotification(notificationData, creatorRole);
+    const notification = await NotificationService.createNotification(notificationData, creatorRole, senderId);
 
     const response: ApiResponse = {
       success: true,
@@ -175,6 +176,33 @@ export class NotificationController {
       success: true,
       message: 'Notification archived'
     };
+
+    res.status(200).json(response);
+  });
+
+  /**
+   * Delete user notification (for current user)
+   */
+  static deleteUserNotification = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { notificationId } = req.params;
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      res.status(401).json({
+        success: false,
+        error: { message: 'Authentication required' }
+      });
+      return;
+    }
+
+    await NotificationService.deleteUserNotification(userId, notificationId);
+
+    const response: ApiResponse = {
+      success: true,
+      message: 'Notification deleted successfully'
+    };
+
+    logger.info('User notification deleted', { notificationId, userId });
 
     res.status(200).json(response);
   });
